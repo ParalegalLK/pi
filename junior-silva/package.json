@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "mammoth": "1.10.0",
+    "mongodb": "7.9.1",
     "pdf-parse": "1.1.1"
   }
 }

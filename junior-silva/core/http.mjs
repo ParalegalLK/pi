@@ -7,7 +7,9 @@ export async function requestJson(url, init, label, timeoutMs = 1_200_000) {
 	try { return JSON.parse(text); } catch { throw new Error(`${label} returned invalid JSON`); }
 }
 
-export async function requestCompletion(url, init, label, timeoutMs = 1_200_000, onProgress = () => {}) {
+// Returns the answer text. onUsage gets the service's usage note, which OpenAI-style services send on their
+// final chunk: RAG Chat Server's is the real token count of the whole research run.
+export async function requestCompletion(url, init, label, timeoutMs = 1_200_000, onProgress = () => {}, onUsage = () => {}) {
 	let response;
 	try { response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) }); }
 	catch (error) { throw new Error(`${label} could not connect: ${error instanceof Error ? error.message : String(error)}`); }
@@ -19,6 +21,7 @@ export async function requestCompletion(url, init, label, timeoutMs = 1_200_000,
 			const value = JSON.parse(text);
 			const reasoning = value.choices?.[0]?.message?.reasoning_content ?? value.choices?.[0]?.delta?.reasoning_content;
 			if (typeof reasoning === "string" && reasoning.trim()) onProgress(reasoning.trim());
+			if (value.usage && typeof value.usage === "object") onUsage(value.usage);
 			return value.choices?.[0]?.message?.content ?? value.choices?.[0]?.delta?.content ?? text;
 		}
 		catch { return text; }
@@ -28,6 +31,7 @@ export async function requestCompletion(url, init, label, timeoutMs = 1_200_000,
 	const decoder = new TextDecoder();
 	let pending = "";
 	const pieces = [];
+	let usage;
 	while (true) {
 		const { value, done } = await reader.read();
 		if (done) break;
@@ -39,13 +43,16 @@ export async function requestCompletion(url, init, label, timeoutMs = 1_200_000,
 			const payload = line.slice(5).trim();
 			if (!payload || payload === "[DONE]") continue;
 			try {
-				const delta = JSON.parse(payload).choices?.[0]?.delta || {};
+				const chunk = JSON.parse(payload);
+				const delta = chunk.choices?.[0]?.delta || {};
 				if (typeof delta.reasoning_content === "string" && delta.reasoning_content.trim()) onProgress(delta.reasoning_content.trim());
 				if (typeof delta.content === "string") pieces.push(delta.content);
+				if (chunk.usage && typeof chunk.usage === "object") usage = chunk.usage;
 			}
 			catch { /* Ignore service progress frames. */ }
 		}
 	}
+	if (usage) onUsage(usage);
 	return pieces.join("");
 }
 

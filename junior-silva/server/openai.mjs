@@ -6,7 +6,7 @@ import { appendFile, copyFile, mkdir, mkdtemp, open, readFile, readdir, rm, stat
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import codingAgentPackage from "../../packages/coding-agent/package.json" with { type: "json" };
-import { createChatFolders, resolveChatScope, runInChat } from "../core/chat-scope.mjs";
+import { createChatFolders, requestIdentity, resolveChatScope, runInChat } from "../core/chat-scope.mjs";
 import { artifactsRoot, env, projectRoot, requiredEnv } from "../core/environment.mjs";
 import { mimeType, publishWorkspaceArtifact, resolveArtifactRequest, safeFilename } from "../core/files.mjs";
 import { newestRequestedArtifact, requestedSlideCount } from "../core/artifact-delivery.mjs";
@@ -16,7 +16,8 @@ import { loadModelChoices, modelChoice, piModelsCatalog } from "./model-choice.m
 import { MODEL_PROVIDERS } from "./model-proxy.mjs";
 import { createSlotPool, piAddress, startContainerPi, startLocalPi } from "./pi-executor.mjs";
 import { bearerToken, createRunToken, revokeRunToken } from "./run-tokens.mjs";
-import { addAssistantUsage, createUsageTotals, openAiUsage, requestsStreamUsage } from "./usage.mjs";
+import { recordPiUsage } from "./usage-ledger.mjs";
+import { addAssistantUsage, addModelUsage, createModelUsage, createUsageTotals, openAiUsage, requestsStreamUsage, sumOpenAiUsage } from "./usage.mjs";
 
 const PORT = Number(env("JUNIOR_SILVA_PORT", "8126"));
 const HOST = env("JUNIOR_SILVA_BIND_HOST", "127.0.0.1");
@@ -522,6 +523,35 @@ async function appendedSessionUsage(directory, sizesBefore) {
 	return changedFiles === 1 ? totals : undefined;
 }
 
+// Pi's model calls for one whole request, per model: every assistant message its runs added to the chat's
+// session files, a retry's and a repair run's too. A chat's messages run one at a time, so the added lines
+// are this request's alone. Pi can write in this folder, so a link or a FIFO in it is never followed.
+async function requestModelUsage(directory, sizesBefore) {
+	const modelUsage = createModelUsage();
+	for (const entry of await readdir(directory, { withFileTypes: true })) {
+		if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+		const file = path.join(directory, entry.name);
+		const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
+		if (!handle) continue;
+		try {
+			const offset = sizesBefore.get(file) || 0;
+			const info = await handle.stat();
+			if (!info.isFile() || info.size <= offset) continue;
+			const added = Buffer.alloc(info.size - offset);
+			const { bytesRead } = await handle.read(added, 0, added.length, offset);
+			for (const line of added.subarray(0, bytesRead).toString("utf8").split(/\r?\n/)) {
+				try {
+					const event = JSON.parse(line);
+					if (event.type === "message" && event.message?.role === "assistant") addModelUsage(modelUsage, event.message);
+				} catch { }
+			}
+		} finally {
+			await handle.close();
+		}
+	}
+	return modelUsage;
+}
+
 const NOT_COMPLETE_NOTE = "**This answer isn't complete.** The AI service stopped before it finished, so please don't rely on the text below. Send your message again to retry, and contact the administrator if this keeps happening.";
 const CUT_OFF_NOTE = "**This answer was cut off** because it reached the length limit, so it's incomplete. You can ask me to continue.";
 const NO_ANSWER_NOTE = "**I couldn't finish this answer.** The AI service stopped before it wrote anything. Send your message again to retry, and contact the administrator if this keeps happening.";
@@ -616,6 +646,8 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, chat, s
 				if (usageResponseIds.has(key)) return;
 				usageResponseIds.add(key);
 				addAssistantUsage(usageTotals, message.usage);
+				// The request's usage record falls back on these live events when the session can't be read.
+				if (chat.metering) addModelUsage(chat.metering.live, message);
 			};
 			pi.stdout.on("data", (chunk) => {
 				buffer += chunk.toString();
@@ -849,6 +881,8 @@ await mkdir(RUNS_ROOT, { recursive: true, mode: 0o700 });
 const server = createServer(async (req, res) => {
 	let heartbeat;
 	let trace;
+	// This request's IDs and what it used, for its usage record (usage-ledger.mjs). Set once the request is checked.
+	let metering;
 	// LibreChat's Stop button closes this connection, and nobody can receive an answer after that.
 	const stop = new AbortController();
 	res.once("close", () => {
@@ -876,8 +910,11 @@ const server = createServer(async (req, res) => {
 			const uploadText = textUploads(messages);
 			const candidates = fileCandidates(body);
 			if (!uploadText.instruction && !uploadText.files.length && !candidates.length) return json(res, 400, { error: { message: "A user message or document is required", type: "invalid_request_error" } });
-			const chat = { ...scope, folders: await createChatFolders(scope) };
 			const id = `chatcmpl-${randomUUID()}`;
+			// The raw LibreChat IDs stay in this process: Pi's runner is sent explicit fields, never the chat.
+			// Tools reach it through the chat, and RAG's research adds its tokens to it (services/rag.mjs).
+			metering = { requestId: id, ...requestIdentity(req.headers), toolUsage: [], live: createModelUsage() };
+			const chat = { ...scope, folders: await createChatFolders(scope), metering };
 			const sessionId = `junior-silva-v2-${key}`;
 			// The message's trace sits outside every chat's folders, so no Pi can read it. The chat's
 			// key is its hash, and the model and level are the ones the user chose.
@@ -891,18 +928,33 @@ const server = createServer(async (req, res) => {
 			if (streaming) { startStream(res, id); heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 15_000); }
 			const onProgress = (message) => { if (streaming) streamDelta(res, id, "reasoning_content", `${message}\n`); };
 			const result = await serial(key, () => runInChat(chat, async () => {
-				const initial = await runPi({ requestId: id, makePrompt: (requestWorkspace) => piPrompt(uploadText.instruction, files, requestWorkspace), sessionId, onProgress, chat, signal: stop.signal, choice, trace });
-				return recoverUndeliveredArtifact({ instruction: uploadText.instruction, chat, sessionId, initial, onProgress, signal: stop.signal, choice, trace });
+				const sessionSizesBefore = await sessionFileSizes(chat.folders.sessions);
+				try {
+					const initial = await runPi({ requestId: id, makePrompt: (requestWorkspace) => piPrompt(uploadText.instruction, files, requestWorkspace), sessionId, onProgress, chat, signal: stop.signal, choice, trace });
+					return await recoverUndeliveredArtifact({ instruction: uploadText.instruction, chat, sessionId, initial, onProgress, signal: stop.signal, choice, trace });
+				} finally {
+					// Still in the chat's queue, whether Pi answered, failed or was stopped. Pi's live events stand
+					// in when its session lines can't be read.
+					const fromSession = await requestModelUsage(chat.folders.sessions, sessionSizesBefore).catch(() => undefined);
+					metering.pi = fromSession?.models.size ? fromSession : metering.live;
+				}
 			}));
+			// LibreChat's meter gets the whole request: each Pi run, a repair run's too, and each RAG call.
+			const usage = sumOpenAiUsage(openAiUsage(metering.pi.totals) || result.usage, ...metering.toolUsage);
 			const delivered = trace.delivery();
-			await trace.finish({ outcome: "completed", answer: result.answer, usage: result.usage, elapsedMs: result.elapsedMs, artifacts: delivered.artifacts, previews: delivered.previews });
+			await trace.finish({ outcome: "completed", answer: result.answer, usage, elapsedMs: result.elapsedMs, artifacts: delivered.artifacts, previews: delivered.previews });
 			if (heartbeat) clearInterval(heartbeat);
-			if (streaming) return finishStream(res, id, result.answer, includeStreamUsage ? result.usage : undefined);
-			return json(res, 200, { id, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: MODEL, choices: [{ index: 0, message: { role: "assistant", content: result.answer }, finish_reason: "stop" }], ...(result.usage ? { usage: result.usage } : {}) });
+			if (streaming) finishStream(res, id, result.answer, includeStreamUsage ? usage : undefined);
+			else json(res, 200, { id, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: MODEL, choices: [{ index: 0, message: { role: "assistant", content: result.answer }, finish_reason: "stop" }], ...(usage ? { usage } : {}) });
+			// After the answer, in the background.
+			void recordPiUsage(metering, "success");
+			return;
 		}
 		return json(res, 404, { error: { message: "Not found", type: "invalid_request_error" } });
 	} catch (error) {
 		if (heartbeat) clearInterval(heartbeat);
+		// A failed or stopped request is recorded too, when its Pi made a model call.
+		void recordPiUsage(metering, stop.signal.aborted ? "stopped" : "failed", error);
 		// The trace records every ending. Its "error" outcome covers a stop too, which the message says.
 		await trace?.finish({ outcome: "error", error: stop.signal.aborted ? "The connection closed before the answer was ready" : error?.message || String(error) });
 		// Nobody is waiting for an answer, and a stop isn't a failure.

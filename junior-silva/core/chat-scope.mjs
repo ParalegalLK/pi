@@ -34,6 +34,22 @@ export function resolveChatScope(headers, body) {
 	return { userHash: keyedHash("user", userId), chatHash: keyedHash("chat", userId, chatId) };
 }
 
+// The raw LibreChat IDs behind a request, for its usage records only (server/usage-ledger.mjs). They stay
+// in the bridge's memory: folder names use the hashes above. resolveChatScope refuses a request without
+// valid user and chat IDs, so "unknown" only shows a misuse. The message ID is optional: LibreChat sends
+// the ID its reply will get, and anything that isn't a valid ID is left out.
+export function requestIdentity(headers) {
+	const userId = String(headers["x-librechat-user-id"] ?? "");
+	const chatId = String(headers["x-librechat-conversation-id"] ?? "");
+	const messageId = String(headers["x-librechat-message-id"] ?? "");
+	const validChatId = (id) => CHAT_ID.test(id) && !PLACEHOLDER_CHAT_IDS.has(id);
+	return {
+		userId: USER_ID.test(userId) ? userId : "unknown",
+		conversationId: validChatId(chatId) ? chatId : "unknown",
+		messageId: validChatId(messageId) ? messageId : null,
+	};
+}
+
 // Everything about a chat sits under one folder, so a sandbox can later be given
 // that chat and nothing else.
 export function chatFolders({ userHash, chatHash }) {

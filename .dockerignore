@@ -12,6 +12,7 @@ junior-silva/pi-agent
 junior-silva/workspace
 junior-silva/users
 junior-silva/logs
+junior-silva/usage-spool
 *.log
 .vscode
 .idea

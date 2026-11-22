@@ -1,10 +1,26 @@
-import { readChatText } from "../core/chat-scope.mjs";
+import { currentChat, readChatText } from "../core/chat-scope.mjs";
 import { env, requiredEnv } from "../core/environment.mjs";
 import { requestCompletion } from "../core/http.mjs";
 import { researchDelivery } from "../core/legal-research.mjs";
 import { temporalContext } from "../core/time.mjs";
 
+// Tells RAG who asked, so its usage record joins this request's: it stores the bridge's request ID as its
+// parent (server/usage-ledger.mjs). Native CLI runs have no metering, and send no IDs.
+function usageHeaders(metering) {
+	if (!metering) return {};
+	const headers = {
+		"X-LibreChat-User-Id": metering.userId,
+		"X-LibreChat-Conversation-Id": metering.conversationId,
+		"X-Usage-Caller": "junior-silva",
+		"X-Usage-Parent-Request": metering.requestId,
+	};
+	if (metering.messageId) headers["X-LibreChat-Message-Id"] = metering.messageId;
+	return headers;
+}
+
 export async function research(args, { onProgress = () => {} } = {}) {
+	// Set by the bridge for each request (server/openai.mjs). RAG's tokens are added to it, for LibreChat's meter.
+	const { metering } = currentChat();
 	const contexts = [];
 	for (const filename of args.context_files || []) contexts.push(`Context from ${filename}:\n${await readChatText(filename)}`);
 	const chronology = temporalContext();
@@ -13,9 +29,9 @@ export async function research(args, { onProgress = () => {} } = {}) {
 	onProgress("Searching Sri Lankan legal authorities and preparing linked citations…");
 	const answer = await requestCompletion(`${base}/v1/chat/completions`, {
 		method: "POST",
-		headers: { "Content-Type": "application/json", Authorization: `Bearer ${requiredEnv("RAG_API_KEY")}` },
+		headers: { "Content-Type": "application/json", Authorization: `Bearer ${requiredEnv("RAG_API_KEY")}`, ...usageHeaders(metering) },
 		body: JSON.stringify({ model: "legal-research-agent", stream: true, messages: [{ role: "user", content }] }),
-	}, "Sri Lankan Legal RAG", 1_200_000, onProgress);
+	}, "Sri Lankan Legal RAG", 1_200_000, onProgress, (usage) => metering?.toolUsage.push(usage));
 	const cleanAnswer = answer.replace(/<think>[\s\S]*?<\/think>\s*/gi, "").trim();
 	const delivery = researchDelivery(cleanAnswer, args.delivery_mode);
 	// Keep a first-class citation bundle as well as the human-readable answer.

@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { resolveChatScope } from "../core/chat-scope.mjs";
+import { requestIdentity, resolveChatScope } from "../core/chat-scope.mjs";
 
 const SECRET = "test-identity-secret";
 const API_KEY = "test-junior-silva-key";
@@ -130,6 +130,15 @@ test("a body.user that differs from the header is refused with a 400", () => {
 test("IDs in the body don't replace missing headers", () => {
 	assertRefused(ids(USER_A, undefined), { conversationId: CHAT, conversation_id: CHAT }, NO_CHAT);
 	assertRefused(ids(undefined, CHAT), { user: USER_A }, NO_USER);
+});
+
+test("usage records get the raw IDs, and a message ID only when it's valid", () => {
+	assert.deepEqual(requestIdentity({ ...ids(USER_A, CHAT), "x-librechat-message-id": OTHER_CHAT }), { userId: USER_A, conversationId: CHAT, messageId: OTHER_CHAT });
+	for (const message of ["", "new", "PENDING", "{{LIBRECHAT_BODY_MESSAGEID}}", "a".repeat(7), `${CHAT}, ${CHAT}`]) {
+		assert.equal(requestIdentity({ ...ids(USER_A, CHAT), "x-librechat-message-id": message }).messageId, null, `message ID "${message}"`);
+	}
+	assert.equal(requestIdentity(ids(USER_A, CHAT)).messageId, null, "LibreChat may send none");
+	assert.deepEqual(requestIdentity(ids("anonymous", "new")), { userId: "unknown", conversationId: "unknown", messageId: null }, "never an unchecked value");
 });
 
 test("the same input always gives the same hashes", () => {
