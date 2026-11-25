@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import codingAgentPackage from "../../packages/coding-agent/package.json" with { type: "json" };
 import { createChatFolders, requestIdentity, resolveChatScope, runInChat } from "../core/chat-scope.mjs";
 import { artifactsRoot, env, projectRoot, requiredEnv } from "../core/environment.mjs";
-import { mimeType, publishWorkspaceArtifact, resolveArtifactRequest, safeFilename } from "../core/files.mjs";
+import { extensionForMime, mimeType, publishWorkspaceArtifact, resolveArtifactRequest, safeFilename } from "../core/files.mjs";
 import { newestRequestedArtifact, requestedSlideCount } from "../core/artifact-delivery.mjs";
 import { createRequestTrace } from "../core/trace.mjs";
 import { arrivedOnPiNetwork, GATEWAY_PORT, startGateway } from "./gateway.mjs";
@@ -128,10 +128,6 @@ function fileCandidates(body) {
 		seen.add(identity);
 		return true;
 	});
-}
-
-function extensionForMime(mime = "") {
-	return ({ "application/pdf": ".pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx", "application/msword": ".doc", "image/png": ".png", "image/jpeg": ".jpg" })[mime] || ".bin";
 }
 
 async function fetchFile(candidate) {

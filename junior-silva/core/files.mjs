@@ -7,7 +7,9 @@ import { artifactsRoot, env, requiredEnv } from "./environment.mjs";
 import { download } from "./http.mjs";
 import { preparePreview } from "./previews.mjs";
 
-const INPUT_EXTENSIONS = new Set([".pdf", ".docx", ".doc", ".odt", ".pptx", ".xlsx", ".txt", ".md", ".json", ".png", ".jpg", ".jpeg"]);
+// The types users can upload to Junior Silva 2: the same list as LibreChat's
+// junior-silva-v2 supportedMimeTypes (fileConfig in librechat.yaml).
+const INPUT_EXTENSIONS = new Set([".pdf", ".doc", ".docx", ".odt", ".rtf", ".xls", ".xlsx", ".ods", ".csv", ".ppt", ".pptx", ".txt", ".md", ".json", ".png", ".jpg", ".jpeg"]);
 const MIME = new Map([
 	[".pdf", "application/pdf"],
 	[".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
@@ -15,6 +17,11 @@ const MIME = new Map([
 	[".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
 	[".doc", "application/msword"],
 	[".odt", "application/vnd.oasis.opendocument.text"],
+	[".rtf", "application/rtf"],
+	[".xls", "application/vnd.ms-excel"],
+	[".ods", "application/vnd.oasis.opendocument.spreadsheet"],
+	[".ppt", "application/vnd.ms-powerpoint"],
+	[".csv", "text/csv; charset=utf-8"],
 	[".md", "text/markdown; charset=utf-8"],
 	[".txt", "text/plain; charset=utf-8"],
 	[".json", "application/json; charset=utf-8"],
@@ -125,6 +132,17 @@ export function stripServiceFileLinks(text) {
 
 export function mimeType(filename) {
 	return MIME.get(path.extname(filename).toLowerCase()) || "application/octet-stream";
+}
+
+// For an upload that arrives without a file name: the first extension listed for its type.
+const EXTENSION_BY_MIME = new Map();
+for (const [extension, type] of MIME) {
+	const bare = type.split(";")[0];
+	if (!EXTENSION_BY_MIME.has(bare)) EXTENSION_BY_MIME.set(bare, extension);
+}
+
+export function extensionForMime(mime = "") {
+	return EXTENSION_BY_MIME.get(String(mime).split(";")[0].trim().toLowerCase()) || ".bin";
 }
 
 export function describeArtifact(filename, operationId) {
