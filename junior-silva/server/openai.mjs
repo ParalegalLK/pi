@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import codingAgentPackage from "../../packages/coding-agent/package.json" with { type: "json" };
 import { createChatFolders, resolveChatScope, runInChat } from "../core/chat-scope.mjs";
 import { artifactsRoot, env, projectRoot, requiredEnv } from "../core/environment.mjs";
-import { mimeType, publishWorkspaceArtifact, resolveArtifactRequest, safeFilename } from "../core/files.mjs";
+import { mimeType, publishWorkspaceArtifact, repairDownloadLinks, resolveArtifactRequest, safeFilename } from "../core/files.mjs";
 import { newestRequestedArtifact, requestedSlideCount } from "../core/artifact-delivery.mjs";
 import { createRequestTrace } from "../core/trace.mjs";
 import { arrivedOnPiNetwork, GATEWAY_PORT, startGateway } from "./gateway.mjs";
@@ -894,11 +894,14 @@ const server = createServer(async (req, res) => {
 				const initial = await runPi({ requestId: id, makePrompt: (requestWorkspace) => piPrompt(uploadText.instruction, files, requestWorkspace), sessionId, onProgress, chat, signal: stop.signal, choice, trace });
 				return recoverUndeliveredArtifact({ instruction: uploadText.instruction, chat, sessionId, initial, onProgress, signal: stop.signal, choice, trace });
 			}));
+			// A model can break a download link it copies into its answer, so the exact link goes back in first.
+			const { text: answer, repaired } = await repairDownloadLinks(result.answer, chat);
+			if (repaired) console.warn(`[junior-silva-v2] Repaired ${repaired} download link(s) in answer ${id}.`);
 			const delivered = trace.delivery();
-			await trace.finish({ outcome: "completed", answer: result.answer, usage: result.usage, elapsedMs: result.elapsedMs, artifacts: delivered.artifacts, previews: delivered.previews });
+			await trace.finish({ outcome: "completed", answer, usage: result.usage, elapsedMs: result.elapsedMs, artifacts: delivered.artifacts, previews: delivered.previews, linkRepairs: repaired });
 			if (heartbeat) clearInterval(heartbeat);
-			if (streaming) return finishStream(res, id, result.answer, includeStreamUsage ? result.usage : undefined);
-			return json(res, 200, { id, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: MODEL, choices: [{ index: 0, message: { role: "assistant", content: result.answer }, finish_reason: "stop" }], ...(result.usage ? { usage: result.usage } : {}) });
+			if (streaming) return finishStream(res, id, answer, includeStreamUsage ? result.usage : undefined);
+			return json(res, 200, { id, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: MODEL, choices: [{ index: 0, message: { role: "assistant", content: answer }, finish_reason: "stop" }], ...(result.usage ? { usage: result.usage } : {}) });
 		}
 		return json(res, 404, { error: { message: "Not found", type: "invalid_request_error" } });
 	} catch (error) {

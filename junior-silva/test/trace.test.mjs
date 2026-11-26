@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { createRequestTrace, redactTraceValue } from "../core/trace.mjs";
 
-test("request trace records lifecycle, usage, delivery, and redacts secrets", async () => {
+test("request trace records lifecycle, usage, delivery and link repairs, and redacts secrets", async () => {
 	const root = await mkdtemp(path.join(os.tmpdir(), "junior-silva-traces-"));
 	const oldTraceLogs = process.env.JUNIOR_SILVA_TRACE_LOGS;
 	const oldLogRoot = process.env.JUNIOR_SILVA_LOG_ROOT;
@@ -23,7 +23,7 @@ test("request trace records lifecycle, usage, delivery, and redacts secrets", as
 		await trace.toolEnd({ toolCallId: "call-1", toolName: "rag_chat_research", durationMs: 42, isError: false, result: { content: "Complete", artifact: { name: "answer.md", download_url: "https://example.test/file?token=server-secret-value" } } });
 		await trace.assistantMessage({ role: "assistant", provider: "anthropic", model: "claude-sonnet-5-5", stopReason: "stop", usage: { input: 10, output: 20, cacheRead: 5, cacheWrite: 1, reasoning: 4, totalTokens: 40 }, content: [{ type: "text", text: "Done" }] });
 		const delivery = trace.delivery();
-		await trace.finish({ outcome: "completed", answer: "Finished", usage: { prompt_tokens: 16, completion_tokens: 20, total_tokens: 40 }, elapsedMs: 100, artifacts: delivery.artifacts, previews: delivery.previews });
+		await trace.finish({ outcome: "completed", answer: "Finished", usage: { prompt_tokens: 16, completion_tokens: 20, total_tokens: 40 }, elapsedMs: 100, artifacts: delivery.artifacts, previews: delivery.previews, linkRepairs: 2 });
 
 		const traceJson = JSON.parse(await readFile(trace.traceFile, "utf8"));
 		const events = await readFile(path.join(trace.directory, "events.jsonl"), "utf8");
@@ -32,6 +32,7 @@ test("request trace records lifecycle, usage, delivery, and redacts secrets", as
 		assert.equal(traceJson.tool_calls[0].duration_ms, 42);
 		assert.equal(traceJson.llm_calls[0].usage.total_tokens, 40);
 		assert.equal(traceJson.final.usage.total_tokens, 40);
+		assert.equal(traceJson.final.link_repairs, 2);
 		assert.match(events, /tool_started/);
 		assert.doesNotMatch(JSON.stringify(traceJson), /server-secret-value/);
 		assert.match(JSON.stringify(traceJson), /\[REDACTED\]/);

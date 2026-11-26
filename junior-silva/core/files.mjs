@@ -1,5 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { chatFolders, currentChat, readChatFile } from "./chat-scope.mjs";
@@ -26,6 +26,11 @@ const MIME = new Map([
 
 const DEFAULT_LINK_HOURS = 168;
 const CHAT_HASH = /^[a-f0-9]{32}$/;
+const OPERATION_ID = /^[-A-Za-z0-9]+$/;
+// Any web address in an answer, up to where Markdown, HTML or a sentence would end it.
+const WEB_ADDRESS = /https?:\/\/[^\s()<>[\]"'`]+/g;
+// Punctuation or Markdown emphasis straight after an address.
+const AFTER_ADDRESS = /[.,;:!?*_~]+$/;
 
 // Covers every part of a download link, so changing any of them breaks the link.
 function linkSignature({ userHash, chatHash, operationId, filename, expiresAt }) {
@@ -147,12 +152,52 @@ export function describeArtifact(filename, operationId) {
 // Returns { target } for a good link, { expired: true } for an expired one, and {} for anything
 // else. Expiry is only checked after the signature, so nobody can use it to test made-up links.
 export function resolveArtifactRequest({ signature, userHash, chatHash, operationId, filename, expiresAt }) {
-	if (!CHAT_HASH.test(userHash) || !CHAT_HASH.test(chatHash) || !/^[-A-Za-z0-9]+$/.test(operationId) || path.basename(filename) !== filename || !/^\d+$/.test(String(expiresAt))) return {};
+	if (!CHAT_HASH.test(userHash) || !CHAT_HASH.test(chatHash) || !OPERATION_ID.test(operationId) || path.basename(filename) !== filename || !/^\d+$/.test(String(expiresAt))) return {};
 	if (!equalText(signature, linkSignature({ userHash, chatHash, operationId, filename, expiresAt }))) return {};
 	if (Number(expiresAt) * 1000 <= Date.now()) return { expired: true };
 	const root = path.resolve(chatFolders({ userHash, chatHash }).artifacts, operationId);
 	const target = path.resolve(root, filename);
 	return target.startsWith(`${root}${path.sep}`) ? { target } : {};
+}
+
+// A model can drop or change part of a download link when it copies it into its answer: Claude Opus 5.5
+// left "?exp=…" off, so the links failed. This puts back the exact signed link, but only for a file the
+// bridge published in this chat, which Pi can't add to (Pi's container gets that folder read-only).
+// Links to other sites or chats, and to missing files, stay as they are, and so does any link it can't
+// check, so it never throws.
+export async function repairDownloadLinks(text, chat) {
+	const answer = String(text ?? "");
+	const publicBase = env("JUNIOR_SILVA_PUBLIC_URL").replace(/\/$/, "");
+	const prefix = `${publicBase}/files/`;
+	if (!publicBase || !answer.includes(prefix)) return { text: answer, repaired: 0 };
+	let output = "";
+	let end = 0;
+	let repaired = 0;
+	for (const match of answer.matchAll(WEB_ADDRESS)) {
+		const link = match[0].replace(AFTER_ADDRESS, "");
+		const fresh = link.startsWith(prefix) ? await freshLink(link.slice(prefix.length), publicBase, chat).catch(() => undefined) : undefined;
+		if (!fresh) continue;
+		output += `${answer.slice(end, match.index)}${fresh}`;
+		end = match.index + link.length;
+		repaired += 1;
+	}
+	return { text: `${output}${answer.slice(end)}`, repaired };
+}
+
+// A link's parts after ".../files/" are its signature, user, chat, file ID and file name, then "?exp=".
+// Gives a new link, or nothing when the link works already or isn't to a file published in this chat.
+async function freshLink(rest, publicBase, chat) {
+	const pathEnd = rest.search(/[?#]|$/);
+	const parts = rest.slice(0, pathEnd).split("/").map((part) => decodeURIComponent(part));
+	if (parts.length !== 5) return undefined;
+	const [signature, userHash, chatHash, operationId, filename] = parts;
+	const expiresAt = new URLSearchParams(rest.slice(pathEnd).replace(/^\?/, "").split("#")[0]).get("exp") ?? "";
+	if (resolveArtifactRequest({ signature, userHash, chatHash, operationId, filename, expiresAt }).target) return undefined;
+	if (userHash !== chat.userHash || chatHash !== chat.chatHash || !OPERATION_ID.test(operationId) || path.basename(filename) !== filename) return undefined;
+	// A real folder and a regular file, never a shortcut, as the download route serves them.
+	const folder = path.join(chat.folders.artifacts, operationId);
+	const [folderInfo, fileInfo] = await Promise.all([lstat(folder), lstat(path.join(folder, filename))]);
+	return folderInfo.isDirectory() && fileInfo.isFile() ? downloadUrl(publicBase, chat, operationId, filename) : undefined;
 }
 
 export { artifactsRoot, safeFilename };
