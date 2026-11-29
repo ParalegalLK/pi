@@ -24,6 +24,8 @@ const MIME = new Map([
 	[".jpeg", "image/jpeg"],
 ]);
 
+// How each of these file types starts, and its name in a refusal.
+const FILE_SIGNATURES = new Map([[".pdf", ["%PDF-", "PDF"]], [".docx", ["PK", "DOCX"]], [".pptx", ["PK", "PPTX"]], [".xlsx", ["PK", "XLSX"]]]);
 const DEFAULT_LINK_HOURS = 168;
 const CHAT_HASH = /^[a-f0-9]{32}$/;
 const OPERATION_ID = /^[-A-Za-z0-9]+$/;
@@ -72,13 +74,18 @@ export async function publishWorkspaceArtifact(filename, title) {
 	const source = await readChatFile(filename, { only: ["workspace", "artifacts"] });
 	const extension = path.extname(source.name).toLowerCase();
 	if (!new Set([".pptx", ".xlsx", ".docx", ".pdf", ".md", ".txt", ".json"]).has(extension)) throw new Error("Only PPTX, XLSX, DOCX, PDF, Markdown, text, and JSON files can be published.");
+	const [start, typeName] = FILE_SIGNATURES.get(extension) || [];
+	if (start && source.bytes.subarray(0, start.length).toString("latin1") !== start) throw new Error(`${source.name} is not a valid ${typeName}`);
 	const operation = await operationDirectory("artifact");
 	const name = safeFilename(title ? `${title}${extension}` : source.name, `legal-artifact${extension}`);
 	const destination = path.join(operation.directory, name);
 	await writeFile(destination, source.bytes);
-	// A published document is a completed user-facing deliverable.  Generate its
-	// preview here, rather than trusting the agent to invent HTML in its reply.
-	const preview = await preparePreview(destination, title);
+	// The bridge makes the preview, rather than trusting the agent to invent HTML in its reply. The
+	// download doesn't depend on it: a file it can't preview is published with no preview card.
+	const preview = await preparePreview(destination, title).catch((error) => {
+		console.warn(`[junior-silva-v2] No preview for ${name}: ${error?.message || error}`);
+		return { kind: "none", title: title?.trim() || name, markup: "" };
+	});
 	return {
 		operation_id: operation.id,
 		artifact: describeArtifact(destination, operation.id),

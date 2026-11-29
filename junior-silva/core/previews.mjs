@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { DOMParser } from "@xmldom/xmldom";
 import JSZip from "jszip";
 import mammoth from "mammoth";
-import pdfParse from "pdf-parse/lib/pdf-parse.js";
+import { parsePdf } from "./document-text.mjs";
 
 const MAX_PREVIEW_CHARS = 180_000;
 const MAX_DOCX_BYTES = 40 * 1024 * 1024;
@@ -147,7 +147,7 @@ async function docxPreview(filename, bytes) {
 
 async function pdfPreview(filename, bytes) {
 	const title = displayTitle(filename);
-	const result = await pdfParse(bytes);
+	const result = await parsePdf(bytes);
 	const paragraphs = String(result.text || "").split(/\n{2,}/).map((line) => line.trim()).filter(Boolean).map((line) => `<p>${escapeHtml(line).replace(/\n/g, "<br>")}</p>`).join("");
 	return { title, kind: "pdf", markup: artifactBlock(`${slug(title)}-preview`, `${title} — Preview`, documentHtml(title, paragraphs || "<p>No extractable PDF text was available.</p>", "Text preview generated locally from the PDF. The downloadable PDF remains the authoritative visual document.")) };
 }
