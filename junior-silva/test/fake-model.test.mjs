@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { ask, askStreaming, GEMINI_SETTINGS, GEMINI_TEST_MODEL, piProcesses, processSettings, PROXY_REAL_KEY, send, startBridgeWithFakeModel, TEST_MODEL } from "./fake-model/bridge.mjs";
+import { ask, askStreaming, brokenDownloadLink, GEMINI_SETTINGS, GEMINI_TEST_MODEL, piProcesses, processSettings, PROXY_REAL_KEY, send, startBridgeWithFakeModel, TEST_MODEL } from "./fake-model/bridge.mjs";
 import { startFakeModel } from "./fake-model/server.mjs";
 
 let fake;
@@ -133,6 +133,22 @@ test("real Pi calls a real tool through the gateway, and gets its real result", 
 	assert.equal(reply.answer, "FAKE: the tool could not find that file.");
 	assert.equal(fake.requests.length, 2);
 	assert.match(JSON.stringify(fake.requests[1].body.messages), /File not found in this chat\./);
+});
+
+test("with real Pi, a download link the model broke reaches the user repaired, streamed or not", async () => {
+	for (const askWith of [ask, askStreaming]) {
+		const chatId = newChat();
+		const broken = await brokenDownloadLink(bridge, chatId, "Research Note.pdf", "%PDF-1.7 FAKE NOTE");
+		fake.script([{ text: `Your research note is ready: [Research Note.pdf](${broken})` }]);
+		const reply = await askWith(bridge, chatId, "Send me the research note again.");
+		assert.equal(reply.status, 200);
+		const link = reply.answer.match(/^Your research note is ready: \[Research Note\.pdf\]\((\S+)\)$/)?.[1];
+		assert.match(link, /\/Research%20Note\.pdf\?exp=\d+$/, reply.answer);
+		const download = await fetch(link);
+		assert.equal(download.status, 200);
+		assert.equal(await download.text(), "%PDF-1.7 FAKE NOTE");
+	}
+	await waitUntil(() => bridge.log.split("Repaired 1 download link(s)").length === 3, 2_000, "both repairs in the log");
 });
 
 test("with real Pi, a cut-off answer keeps its text and gets the note", async () => {

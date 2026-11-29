@@ -17,6 +17,7 @@ delete process.env.JS_NATIVE_DEV;
 
 const { createChatFolders, readChatFile, readChatText, runInChat, updateChatFile } = await import("../core/chat-scope.mjs");
 const { extractDocumentText } = await import("../core/document-text.mjs");
+const { simplePdf } = await import("./fixtures/simple-pdf.mjs");
 const { dispatchMcpRequest } = await import("../mcp/server.mjs");
 
 test.after(() => rm(dataRoot, { recursive: true, force: true }));
@@ -326,6 +327,16 @@ test("text can be read from an image through standard input", async (t) => {
 	await writeFile(image, await readFile(path.join(directory, "page.png")));
 	const text = await asB(() => extractDocumentText(image));
 	assert.match(text, /Hello world paragraph/);
+});
+
+test("uploaded PDFs read the same every time, one after another", async () => {
+	const notes = ["Plaint note", "Answer note", "Replication note"];
+	await Promise.all(notes.map((note, index) => writeFile(inWorkspace(`upload-${index}.pdf`), simplePdf(note))));
+	for (let round = 0; round < 3; round++) {
+		for (const [index, note] of notes.entries()) {
+			assert.match(await asB(() => extractDocumentText(inWorkspace(`upload-${index}.pdf`))), new RegExp(note), `round ${round}`);
+		}
+	}
 });
 
 test("the native CLI can read any path, but publishing stays limited", async (t) => {

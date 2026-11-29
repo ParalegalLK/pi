@@ -9,11 +9,17 @@ async function docxText(bytes) {
 	return result.value;
 }
 
+// pdf-parse's PDF.js (2017) cuts pieces out of a PDF from the whole memory block behind the bytes
+// (makeSubStream uses bytes.buffer). Node often hands over a file as a view into a bigger, shared
+// block, so good PDFs failed with "bad XRef entry" or "Command token too long", depending on what
+// was read before. A copy holds exactly the file. The import above is the library entry, because
+// pdf-parse's package root runs its bundled sample when loaded from ESM (`module.parent` is absent).
+export function parsePdf(bytes) {
+	return pdfParse(new Uint8Array(bytes));
+}
+
 async function pdfText(bytes) {
-	// Import the library entry directly: pdf-parse's package root runs its
-	// bundled sample when loaded from ESM because `module.parent` is absent.
-	const result = await pdfParse(bytes);
-	return result.text;
+	return (await parsePdf(bytes)).text;
 }
 
 function run(command, args, input) {

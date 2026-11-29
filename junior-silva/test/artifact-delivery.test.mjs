@@ -9,6 +9,7 @@ import { newestRequestedArtifact, requestedArtifactExtensions, requestedSlideCou
 import { createChatFolders, runInChat } from "../core/chat-scope.mjs";
 import { publishWorkspaceArtifact } from "../core/files.mjs";
 import PptxGenJS from "pptxgenjs";
+import { simplePdf } from "./fixtures/simple-pdf.mjs";
 
 const run = promisify(execFile);
 
@@ -139,6 +140,40 @@ test("a validated request-local presentation publishes a protected download and 
 	const publication = await runInChat(chat, () => publishWorkspaceArtifact(filename));
 	assert.match(publication.artifact.download_url, /^https?:\/\//);
 	assert.match(publication.artifact_markup, /slide-gallery/);
+});
+
+test("PDFs publish one after another, each with its link and preview", async (t) => {
+	const { chat, requestWorkspace } = await newChat(t);
+	for (let index = 0; index < 5; index++) {
+		const filename = path.join(requestWorkspace, `note-${index}.pdf`);
+		await writeFile(filename, simplePdf(`Research note ${index}`));
+		const publication = await runInChat(chat, () => publishWorkspaceArtifact(filename));
+		assert.match(publication.artifact.download_url, /^https?:\/\//);
+		assert.equal(publication.preview_kind, "pdf", `PDF ${index}`);
+		assert.match(publication.artifact_markup, new RegExp(`Research note ${index}`));
+	}
+});
+
+test("a PDF the preview can't read is still published, with no preview card", async (t) => {
+	const warnings = t.mock.method(console, "warn", () => {});
+	const { chat, requestWorkspace } = await newChat(t);
+	const filename = path.join(requestWorkspace, "damaged.pdf");
+	await writeFile(filename, "%PDF-1.7 and then nothing a PDF reader can use");
+	const publication = await runInChat(chat, () => publishWorkspaceArtifact(filename));
+	assert.match(publication.artifact.download_url, /^https?:\/\//);
+	assert.equal(publication.preview_kind, "none");
+	assert.equal(publication.artifact_markup, "");
+	assert.match(String(warnings.mock.calls[0]?.arguments[0]), /No preview for damaged\.pdf/);
+});
+
+test("a file that isn't the type its name says is refused, and nothing is left behind", async (t) => {
+	const { chat, folders, requestWorkspace } = await newChat(t);
+	for (const [name, refusal] of [["memo.pdf", "memo.pdf is not a valid PDF"], ["memo.docx", "memo.docx is not a valid DOCX"]]) {
+		const filename = path.join(requestWorkspace, name);
+		await writeFile(filename, "Plain text, not the file type its name says.");
+		await assert.rejects(runInChat(chat, () => publishWorkspaceArtifact(filename)), { message: refusal });
+	}
+	assert.deepEqual(await readdir(folders.artifacts), []);
 });
 
 test("recovery publishes a good file with its link and preview", async (t) => {

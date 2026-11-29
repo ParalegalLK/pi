@@ -20,7 +20,7 @@ delete process.env.JS_LINK_TTL_HOURS;
 delete process.env.JS_NATIVE_DEV;
 
 const { createChatFolders, runInChat } = await import("../core/chat-scope.mjs");
-const { describeArtifact, operationDirectory } = await import("../core/files.mjs");
+const { describeArtifact, operationDirectory, repairDownloadLinks } = await import("../core/files.mjs");
 const { serveArtifact } = await import("../server/openai.mjs");
 
 test.after(() => rm(dataRoot, { recursive: true, force: true }));
@@ -83,6 +83,8 @@ function withExpiry(link, value) {
 
 const expiryOf = (link) => Number(new URL(link).searchParams.get("exp"));
 const flip = (text) => `${text.slice(0, -1)}${text.endsWith("0") ? "1" : "0"}`;
+// How a model broke links in its answers: it left "?exp=…" off.
+const withoutExpiry = (link) => withExpiry(link, undefined);
 
 test("a good link returns the file with safe headers", async () => {
 	const { artifact } = await publish(chatA, "note.md", "# The note\n");
@@ -244,6 +246,116 @@ test("tools can't create output with no chat", async () => {
 test("a file outside its operation folder is refused", async () => {
 	const { operation } = await publish(chatA);
 	assert.throws(() => runInChat(chatA, () => describeArtifact(path.join(chatA.folders.uploads, "contract.md"), operation.id)), /outside its operation directory/);
+});
+
+test("a link with its expiry dropped is repaired, and downloads", async () => {
+	const { artifact } = await publish(chatA, "memo.pdf", "%PDF-1.7 memo");
+	const { text, repaired } = await repairDownloadLinks(`Your memo is ready: [memo.pdf](${withoutExpiry(artifact.download_url)})`, chatA);
+	assert.equal(repaired, 1);
+	const link = text.match(/^Your memo is ready: \[memo\.pdf\]\((\S+)\)$/)?.[1];
+	assert.match(link, new RegExp(`^https://example\\.test/files/[a-f0-9]{64}/${scopeA.userHash}/${scopeA.chatHash}/artifact-[-a-f0-9]+/memo\\.pdf\\?exp=\\d+$`));
+	const res = await follow(link);
+	assert.equal(res.status, 200);
+	assert.equal(res.body, "%PDF-1.7 memo");
+});
+
+test("a working link is left exactly as it is", async () => {
+	const { artifact } = await publish(chatA);
+	const answer = `[note.md](${artifact.download_url})`;
+	assert.deepEqual(await repairDownloadLinks(answer, chatA), { text: answer, repaired: 0 });
+});
+
+test("an expired link to this chat's file gets a fresh one", async (t) => {
+	withEnv(t, "JS_LINK_TTL_HOURS", "0.0001");
+	const { artifact } = await publish(chatA, "old.md", "# Old\n");
+	await delay(1200);
+	assert.equal((await follow(artifact.download_url)).status, 410);
+	delete process.env.JS_LINK_TTL_HOURS;
+	const { text, repaired } = await repairDownloadLinks(artifact.download_url, chatA);
+	assert.equal(repaired, 1);
+	assert.equal((await follow(text)).body, "# Old\n");
+});
+
+test("a link with a changed or cut signature is repaired", async () => {
+	const { artifact } = await publish(chatA);
+	const signature = new URL(artifact.download_url).pathname.split("/")[2];
+	for (const changed of [flip(signature), signature.slice(0, 20)]) {
+		const { text, repaired } = await repairDownloadLinks(changePart(artifact.download_url, 1, changed), chatA);
+		assert.equal(repaired, 1, changed);
+		assert.equal((await follow(text)).status, 200, changed);
+	}
+});
+
+test("a file name with spaces is repaired with its spaces", async () => {
+	const { artifact } = await publish(chatA, "Research Memo - ss 375.docx", "memo");
+	const { text, repaired } = await repairDownloadLinks(withoutExpiry(artifact.download_url), chatA);
+	assert.equal(repaired, 1);
+	assert.match(text, /\/Research%20Memo%20-%20ss%20375\.docx\?exp=\d+$/);
+	assert.equal((await follow(text)).body, "memo");
+});
+
+test("another chat's file is never linked, even with this chat's codes put in its link", async () => {
+	const { artifact } = await publish(chatB, "note.md", "B's note");
+	const broken = withoutExpiry(artifact.download_url);
+	for (const answer of [broken, changePart(changePart(broken, 2, scopeA.userHash), 3, scopeA.chatHash)]) {
+		assert.deepEqual(await repairDownloadLinks(answer, chatA), { text: answer, repaired: 0 });
+	}
+});
+
+test("a missing file, a shortcut or a folder is never linked", async () => {
+	const secret = path.join(chatA.folders.uploads, "contract.md");
+	await writeFile(secret, "CLIENT-SECRET");
+	const { file, artifact } = await publish(chatA, "gone.md");
+	const broken = withoutExpiry(artifact.download_url);
+	await unlink(file);
+	assert.equal((await repairDownloadLinks(broken, chatA)).repaired, 0, "a missing file");
+	await symlink(secret, file);
+	assert.equal((await repairDownloadLinks(broken, chatA)).repaired, 0, "a shortcut in place of the file");
+	await unlink(file);
+	await mkdir(file);
+	assert.equal((await repairDownloadLinks(broken, chatA)).repaired, 0, "a folder in place of the file");
+
+	const real = await publish(chatA, "real.md");
+	await symlink(real.operation.directory, path.join(chatA.folders.artifacts, "artifact-shortcut"));
+	assert.equal((await repairDownloadLinks(changePart(withoutExpiry(real.artifact.download_url), 4, "artifact-shortcut"), chatA)).repaired, 0, "a shortcut in place of the file's folder");
+	assert.equal((await repairDownloadLinks(withoutExpiry(real.artifact.download_url), chatA)).repaired, 1, "the file itself");
+});
+
+test("links to other sites are never touched", async () => {
+	const { artifact } = await publish(chatA);
+	const route = new URL(withoutExpiry(artifact.download_url)).pathname;
+	const answer = [
+		`[note.md](${artifact.download_url})`,
+		"[Act](https://www.lawnet.gov.lk/act-no-7-of-2007/)",
+		"[Judgment](https://paralegal-prod.s3.amazonaws.com/judgments/sc-12-2020.pdf)",
+		`[Same route, another site](https://other.test${route})`,
+		`[Same site without https](http://example.test${route})`,
+	].join("\n");
+	assert.deepEqual(await repairDownloadLinks(answer, chatA), { text: answer, repaired: 0 });
+});
+
+test("only the broken link in an answer changes", async () => {
+	const good = await publish(chatA, "good.md");
+	const bad = await publish(chatA, "bad.md", "# Bad\n");
+	const { text, repaired } = await repairDownloadLinks(`- [good.md](${good.artifact.download_url})\n- [bad.md](${withoutExpiry(bad.artifact.download_url)})`, chatA);
+	assert.equal(repaired, 1);
+	const [first, second] = text.split("\n");
+	assert.equal(first, `- [good.md](${good.artifact.download_url})`);
+	assert.equal((await follow(second.match(/^- \[bad\.md\]\((\S+)\)$/)?.[1])).body, "# Bad\n");
+});
+
+test("a plain link at the end of a sentence keeps its full stop", async () => {
+	const { artifact } = await publish(chatA, "note.md", "# Note\n");
+	const { text, repaired } = await repairDownloadLinks(`Download it here: ${withoutExpiry(artifact.download_url)}.`, chatA);
+	assert.equal(repaired, 1);
+	assert.equal((await follow(text.match(/^Download it here: (\S+\?exp=\d+)\.$/)?.[1])).body, "# Note\n");
+});
+
+test("with no public address the answer is unchanged", async (t) => {
+	const { artifact } = await publish(chatA);
+	const answer = `[note.md](${withoutExpiry(artifact.download_url)})`;
+	withEnv(t, "JUNIOR_SILVA_PUBLIC_URL", undefined);
+	assert.deepEqual(await repairDownloadLinks(answer, chatA), { text: answer, repaired: 0 });
 });
 
 async function startServer(t, overrides = {}) {

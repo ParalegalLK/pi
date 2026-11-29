@@ -1,6 +1,7 @@
 // Test only: starts the real bridge, which starts real Pi. Pi calls the bridge's model proxy with its run
 // token, and the proxy calls a fake model instead of Anthropic, with a stand-in for the real key.
 import { spawn } from "node:child_process";
+import { createHmac, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -16,6 +17,7 @@ export const GEMINI_TEST_MODEL = "gemini-3.8-flash";
 export const GEMINI_SETTINGS = { PI_PROVIDER: "google", PI_MODEL: GEMINI_TEST_MODEL, GEMINI_API_KEY: PROXY_REAL_KEY, ANTHROPIC_API_KEY: "" };
 const API_KEY = "test-junior-silva-key";
 const USER = "aaaaaaaaaaaaaaaaaaaaaa40";
+const IDENTITY_SECRET = "test-identity-secret";
 
 export async function startBridgeWithFakeModel(fakeModelUrl, { environment: overrides = {} } = {}) {
 	const root = await mkdtemp(path.join(os.tmpdir(), "junior-silva-fake-model-"));
@@ -28,7 +30,7 @@ export async function startBridgeWithFakeModel(fakeModelUrl, { environment: over
 	const environment = {
 		...process.env,
 		JUNIOR_SILVA_API_KEY: API_KEY,
-		JS_IDENTITY_SECRET: "test-identity-secret",
+		JS_IDENTITY_SECRET: IDENTITY_SECRET,
 		JUNIOR_SILVA_ARTIFACT_SECRET: "test-artifact-secret",
 		JS_NATIVE_DEV: "",
 		JUNIOR_SILVA_BIND_HOST: "127.0.0.1",
@@ -94,6 +96,20 @@ export async function askStreaming(bridge, chatId, text) {
 		if (line.startsWith("data: ") && line !== "data: [DONE]") answer += JSON.parse(line.slice(6)).choices?.[0]?.delta?.content ?? "";
 	}
 	return { status: response.status, answer };
+}
+
+// Puts a file in a chat's published files, as the publish tool does, and returns a link to it the way a
+// model broke links in its answers: with no "?exp=", so its signature can't be checked either. The
+// folder names follow resolveChatScope (core/chat-scope.mjs).
+export async function brokenDownloadLink(bridge, chatId, name, content) {
+	const hash = (...parts) => createHmac("sha256", IDENTITY_SECRET).update(parts.join("\0")).digest("hex").slice(0, 32);
+	const userHash = hash("user", USER);
+	const chatHash = hash("chat", USER, chatId);
+	const operationId = `artifact-${randomUUID()}`;
+	const folder = path.join(bridge.root, "users", userHash, "chats", chatHash, "artifacts", operationId);
+	await mkdir(folder, { recursive: true });
+	await writeFile(path.join(folder, name), content);
+	return `http://127.0.0.1:${bridge.port}/files/${"0".repeat(64)}/${userHash}/${chatHash}/${operationId}/${encodeURIComponent(name)}`;
 }
 
 // Pi and its tool launcher, started by this bridge. Both carry the bridge's data folder and a run token in

@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import codingAgentPackage from "../../packages/coding-agent/package.json" with { type: "json" };
 import { createChatFolders, requestIdentity, resolveChatScope, runInChat } from "../core/chat-scope.mjs";
 import { artifactsRoot, env, projectRoot, requiredEnv } from "../core/environment.mjs";
-import { extensionForMime, mimeType, publishWorkspaceArtifact, resolveArtifactRequest, safeFilename } from "../core/files.mjs";
+import { extensionForMime, mimeType, publishWorkspaceArtifact, repairDownloadLinks, resolveArtifactRequest, safeFilename } from "../core/files.mjs";
 import { newestRequestedArtifact, requestedSlideCount } from "../core/artifact-delivery.mjs";
 import { createRequestTrace } from "../core/trace.mjs";
 import { arrivedOnPiNetwork, GATEWAY_PORT, startGateway } from "./gateway.mjs";
@@ -935,13 +935,16 @@ const server = createServer(async (req, res) => {
 					metering.pi = fromSession?.models.size ? fromSession : metering.live;
 				}
 			}));
+			// A model can break a download link it copies into its answer, so the exact link goes back in first.
+			const { text: answer, repaired } = await repairDownloadLinks(result.answer, chat);
+			if (repaired) console.warn(`[junior-silva-v2] Repaired ${repaired} download link(s) in answer ${id}.`);
 			// LibreChat's meter gets the whole request: each Pi run, a repair run's too, and each RAG call.
 			const usage = sumOpenAiUsage(openAiUsage(metering.pi.totals) || result.usage, ...metering.toolUsage);
 			const delivered = trace.delivery();
-			await trace.finish({ outcome: "completed", answer: result.answer, usage, elapsedMs: result.elapsedMs, artifacts: delivered.artifacts, previews: delivered.previews });
+			await trace.finish({ outcome: "completed", answer, usage, elapsedMs: result.elapsedMs, artifacts: delivered.artifacts, previews: delivered.previews, linkRepairs: repaired });
 			if (heartbeat) clearInterval(heartbeat);
-			if (streaming) finishStream(res, id, result.answer, includeStreamUsage ? usage : undefined);
-			else json(res, 200, { id, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: MODEL, choices: [{ index: 0, message: { role: "assistant", content: result.answer }, finish_reason: "stop" }], ...(usage ? { usage } : {}) });
+			if (streaming) finishStream(res, id, answer, includeStreamUsage ? usage : undefined);
+			else json(res, 200, { id, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: MODEL, choices: [{ index: 0, message: { role: "assistant", content: answer }, finish_reason: "stop" }], ...(usage ? { usage } : {}) });
 			// After the answer, in the background.
 			void recordPiUsage(metering, "success");
 			return;

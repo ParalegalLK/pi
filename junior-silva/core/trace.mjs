@@ -232,11 +232,12 @@ export function createRequestTrace({ requestId = `trace-${randomUUID()}`, sessio
 			}));
 			return { artifacts, previews };
 		},
-		finish({ outcome = "completed", answer, usage, elapsedMs, error, artifacts = [], previews = [] } = {}) {
+		finish({ outcome = "completed", answer, usage, elapsedMs, error, artifacts = [], previews = [], linkRepairs = 0 } = {}) {
 			state.trace.ended_at = timestamp();
 			state.trace.outcome = outcome;
 			state.trace.elapsed_ms = Math.max(nonNegative(elapsedMs), Date.now() - startedAtMs);
-			state.final = redactTraceValue({ answer, usage, error, artifacts, previews });
+			// link_repairs: how many download links the bridge put back in the answer (repairDownloadLinks).
+			state.final = redactTraceValue({ answer, usage, error, artifacts, previews, link_repairs: nonNegative(linkRepairs) });
 			event(`request_${outcome}`, { elapsed_ms: elapsedMs, tool_count: state.tool_calls.length, llm_call_count: state.llm_calls.length });
 			return writeSnapshot();
 		},
