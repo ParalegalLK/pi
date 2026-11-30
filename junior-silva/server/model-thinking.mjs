@@ -1,6 +1,6 @@
 // LibreChat's Thoughts box shows what the bridge streams as "reasoning_content", as plain text with its
-// line breaks, not Markdown. This writer carries both kinds of text that go there: the bridge's short
-// step lines, and, with JS_THINKING_DISPLAY=model, the model's own thinking as it streams.
+// line breaks, not Markdown. This writer carries the text that goes there: the bridge's short step lines
+// (JS_THINKING_DISPLAY=fixed), or the model's own thinking as it streams (model).
 //
 // Pi gives every provider's thinking as the same events, so one writer serves every model: a
 // message_update whose assistantMessageEvent is thinking_start, then thinking_delta pieces, then

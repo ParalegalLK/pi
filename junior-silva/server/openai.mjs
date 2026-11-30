@@ -40,8 +40,8 @@ const RUNNER_SECRET = env("JS_RUNNER_SECRET");
 const SLOT_COUNT = Number(env("JS_SLOTS", "3"));
 // How long a message waits for a free slot before it gets the busy answer.
 const SLOT_WAIT_MS = Number(env("JS_SLOT_WAIT_MS", "300000"));
-// What LibreChat's Thoughts box shows (model-thinking.mjs): "fixed", the bridge's short step lines only,
-// or "model", those plus the model's own thinking as it streams. Anything else counts as "fixed".
+// What LibreChat's Thoughts box shows (model-thinking.mjs): "fixed", the bridge's short step lines and
+// "still working" notes, or "model", only the model's own thinking as it streams. Anything else counts as "fixed".
 const SHOW_MODEL_THINKING = env("JS_THINKING_DISPLAY", "fixed") === "model";
 // Made once the settings above are checked.
 let slotPool;
@@ -420,11 +420,6 @@ export function createThoughtController(onProgress, { now = () => Date.now() } =
 			emittedLiveness.add(milestone);
 			return report(livenessThought(activePhase, milestone));
 		},
-		// Shown activity, such as the model's own thinking streaming, so a "still working" note waits
-		// for a real pause.
-		touch() {
-			activeSince = now();
-		},
 	};
 }
 
@@ -670,10 +665,7 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, onThink
 						}
 						thoughtController.handle(event);
 						// The model's own thinking, with JS_THINKING_DISPLAY=model. Every provider's comes as the same events.
-						if (onThinking && event.type === "message_update" && event.assistantMessageEvent?.type?.startsWith("thinking_")) {
-							onThinking(event);
-							thoughtController.touch();
-						}
+						if (onThinking && event.type === "message_update" && event.assistantMessageEvent?.type?.startsWith("thinking_")) onThinking(event);
 						// The trace keeps each tool call and model reply in full, with secrets hidden, for
 						// administrators only. Nothing here goes back to the user.
 						if (event.type === "tool_execution_start") void trace?.toolStart(event);
@@ -937,9 +929,10 @@ const server = createServer(async (req, res) => {
 			const streaming = body.stream !== false;
 			const includeStreamUsage = requestsStreamUsage(body);
 			if (streaming) { startStream(res, id); heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 15_000); }
-			// LibreChat's Thoughts box: the step lines, plus the model's own thinking with JS_THINKING_DISPLAY=model.
+			// LibreChat's Thoughts box shows one kind of text: the model's own thinking with JS_THINKING_DISPLAY=model,
+			// or else the bridge's fixed step lines and "still working" notes, as before.
 			const thoughts = createThoughtsWriter((text) => { if (streaming) streamDelta(res, id, "reasoning_content", text); });
-			const onProgress = (message) => thoughts.line(message);
+			const onProgress = SHOW_MODEL_THINKING ? () => {} : (message) => thoughts.line(message);
 			const onThinking = SHOW_MODEL_THINKING ? (event) => thoughts.thinking(event) : undefined;
 			const result = await serial(key, () => runInChat(chat, async () => {
 				const sessionSizesBefore = await sessionFileSizes(chat.folders.sessions);

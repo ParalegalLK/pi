@@ -283,7 +283,7 @@ test("with Gemini, real Pi holds no model key, its settings point at the proxy, 
 const SCRIPTED_THINKING = ["**Analyzing the", " Plaint Question*", "*\n\nThe user asks what a plaint is under Sri Lankan civil procedure."];
 
 for (const [provider, settings] of [["Claude", {}], ["Gemini", GEMINI_SETTINGS]]) {
-	test(`with JS_THINKING_DISPLAY=model, real Pi's ${provider} thinking streams to the Thoughts box, and the answer stays clean`, async () => {
+	test(`with JS_THINKING_DISPLAY=model, the Thoughts box shows only real Pi's ${provider} thinking, and the answer stays clean`, async () => {
 		const own = await startFakeModel();
 		const thinkingBridge = await startBridgeWithFakeModel(own.url, { environment: { ...settings, JS_THINKING_DISPLAY: "model" } });
 		try {
@@ -291,9 +291,8 @@ for (const [provider, settings] of [["Claude", {}], ["Gemini", GEMINI_SETTINGS]]
 			const reply = await askStreaming(thinkingBridge, newChat(), "What is a plaint?");
 			assert.equal(reply.status, 200);
 			assert.equal(reply.answer, "FAKE: A plaint starts a civil action.");
-			assert.match(reply.thoughts, /Analyzing the Plaint Question\n\nThe user asks what a plaint is under Sri Lankan civil procedure\./);
-			assert.doesNotMatch(reply.thoughts, /\*\*/);
-			assert.match(reply.thoughts, /planning the legal work/, "the step lines stay");
+			// The model's thinking without its "**" markers, and none of the bridge's fixed step lines.
+			assert.equal(reply.thoughts, "Analyzing the Plaint Question\n\nThe user asks what a plaint is under Sri Lankan civil procedure.\n");
 		} finally {
 			await thinkingBridge.close();
 			await own.close();
