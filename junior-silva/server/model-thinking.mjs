@@ -1,0 +1,70 @@
+// LibreChat's Thoughts box shows what the bridge streams as "reasoning_content", as plain text with its
+// line breaks, not Markdown. This writer carries both kinds of text that go there: the bridge's short
+// step lines, and, with JS_THINKING_DISPLAY=model, the model's own thinking as it streams.
+//
+// Pi gives every provider's thinking as the same events, so one writer serves every model: a
+// message_update whose assistantMessageEvent is thinking_start, then thinking_delta pieces, then
+// thinking_end. That's Gemini's thought summaries and Claude's summarized thinking. Neither provider
+// returns the raw chain of thought, and a redacted block has no pieces, so it writes nothing.
+export function createThoughtsWriter(write) {
+	// The last two characters written, so new text starts on a fresh line.
+	let tail = "";
+	// A trailing "*" held back: it may be half of a "**" split across two pieces.
+	let heldStar = "";
+	let inThinking = false;
+	let lastWasThinking = false;
+
+	function out(text) {
+		if (!text) return;
+		write(text);
+		tail = (tail + text).slice(-2);
+	}
+
+	// A fresh line, or a blank line before the next part, unless nothing has been written yet.
+	function startOnNewLine(blankLine) {
+		if (!tail) return;
+		if (blankLine) out(tail === "\n\n" ? "" : tail.endsWith("\n") ? "\n" : "\n\n");
+		else if (!tail.endsWith("\n")) out("\n");
+	}
+
+	function endThinking() {
+		if (inThinking) {
+			// A "*" still held at the end wasn't half of a "**".
+			out(heldStar);
+			if (!tail.endsWith("\n")) out("\n");
+			inThinking = false;
+			lastWasThinking = true;
+		}
+		heldStar = "";
+	}
+
+	return {
+		// A step line, on a line of its own. With only these, the output is exactly as before.
+		line(message) {
+			endThinking();
+			startOnNewLine(lastWasThinking);
+			out(`${message}\n`);
+			lastWasThinking = false;
+		},
+		// One of Pi's events. Only thinking pieces are written, as they arrive. Models write their
+		// headings in Markdown bold, and the box shows plain text, so the "**" markers go.
+		thinking(event) {
+			const part = event?.type === "message_update" ? event.assistantMessageEvent : undefined;
+			if (part?.type === "thinking_start" || part?.type === "thinking_end") return endThinking();
+			if (part?.type !== "thinking_delta" || typeof part.delta !== "string") return;
+			let text = (heldStar + part.delta).replaceAll("**", "");
+			heldStar = "";
+			if (text.endsWith("*")) {
+				heldStar = "*";
+				text = text.slice(0, -1);
+			}
+			if (!inThinking) text = text.replace(/^\n+/, "");
+			if (!text) return;
+			if (!inThinking) {
+				startOnNewLine(true);
+				inThinking = true;
+			}
+			out(text);
+		},
+	};
+}

@@ -13,6 +13,7 @@ import { newestRequestedArtifact, requestedSlideCount } from "../core/artifact-d
 import { createRequestTrace } from "../core/trace.mjs";
 import { arrivedOnPiNetwork, GATEWAY_PORT, startGateway } from "./gateway.mjs";
 import { loadModelChoices, modelChoice, piModelsCatalog } from "./model-choice.mjs";
+import { createThoughtsWriter } from "./model-thinking.mjs";
 import { MODEL_PROVIDERS } from "./model-proxy.mjs";
 import { createSlotPool, piAddress, startContainerPi, startLocalPi } from "./pi-executor.mjs";
 import { bearerToken, createRunToken, revokeRunToken } from "./run-tokens.mjs";
@@ -39,6 +40,9 @@ const RUNNER_SECRET = env("JS_RUNNER_SECRET");
 const SLOT_COUNT = Number(env("JS_SLOTS", "3"));
 // How long a message waits for a free slot before it gets the busy answer.
 const SLOT_WAIT_MS = Number(env("JS_SLOT_WAIT_MS", "300000"));
+// What LibreChat's Thoughts box shows (model-thinking.mjs): "fixed", the bridge's short step lines only,
+// or "model", those plus the model's own thinking as it streams. Anything else counts as "fixed".
+const SHOW_MODEL_THINKING = env("JS_THINKING_DISPLAY", "fixed") === "model";
 // Made once the settings above are checked.
 let slotPool;
 // In the local way, Pi runs inside this container.
@@ -416,6 +420,11 @@ export function createThoughtController(onProgress, { now = () => Date.now() } =
 			emittedLiveness.add(milestone);
 			return report(livenessThought(activePhase, milestone));
 		},
+		// Shown activity, such as the model's own thinking streaming, so a "still working" note waits
+		// for a real pause.
+		touch() {
+			activeSince = now();
+		},
 	};
 }
 
@@ -609,7 +618,7 @@ async function startPi({ requestId, requestWorkspace, sessionId, chat, prompt, t
 
 // One run of Pi. makePrompt(requestWorkspace) builds the prompt for this run's own message folder.
 // trace is the message's trace (core/trace.mjs), and attempt names this run in it.
-async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, chat, signal, choice, trace, attempt = "initial" }) {
+async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, onThinking, chat, signal, choice, trace, attempt = "initial" }) {
 	const requestWorkspace = path.join(chat.folders.workspace, "requests", requestId);
 	const sessionSizesBefore = await sessionFileSizes(chat.folders.sessions);
 	const startedAt = Date.now();
@@ -660,6 +669,11 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, chat, s
 							stopReason = undefined;
 						}
 						thoughtController.handle(event);
+						// The model's own thinking, with JS_THINKING_DISPLAY=model. Every provider's comes as the same events.
+						if (onThinking && event.type === "message_update" && event.assistantMessageEvent?.type?.startsWith("thinking_")) {
+							onThinking(event);
+							thoughtController.touch();
+						}
 						// The trace keeps each tool call and model reply in full, with secrets hidden, for
 						// administrators only. Nothing here goes back to the user.
 						if (event.type === "tool_execution_start") void trace?.toolStart(event);
@@ -764,7 +778,7 @@ async function publishRecoveredArtifact(candidate, instruction) {
 	return publication;
 }
 
-async function recoverUndeliveredArtifact({ instruction, chat, sessionId, initial, onProgress, signal, choice, trace }) {
+async function recoverUndeliveredArtifact({ instruction, chat, sessionId, initial, onProgress, onThinking, signal, choice, trace }) {
 	if (initial.artifactPublished) return initial;
 	// The folder of the run that answered, which a retry may have changed.
 	const { requestWorkspace } = initial;
@@ -781,6 +795,7 @@ async function recoverUndeliveredArtifact({ instruction, chat, sessionId, initia
 		makePrompt: () => `A requested deliverable from your previous answer has not been delivered. Inspect only ${candidate}. If it needs correction, correct and validate it in place. Then call workbench_publish_artifact for the final file and finish with a concise delivery confirmation. Do not repeat legal research or return an internal progress note.`,
 		sessionId,
 		onProgress,
+		onThinking,
 		chat,
 		signal,
 		// The repair uses the same model and level the user chose.
@@ -922,12 +937,15 @@ const server = createServer(async (req, res) => {
 			const streaming = body.stream !== false;
 			const includeStreamUsage = requestsStreamUsage(body);
 			if (streaming) { startStream(res, id); heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 15_000); }
-			const onProgress = (message) => { if (streaming) streamDelta(res, id, "reasoning_content", `${message}\n`); };
+			// LibreChat's Thoughts box: the step lines, plus the model's own thinking with JS_THINKING_DISPLAY=model.
+			const thoughts = createThoughtsWriter((text) => { if (streaming) streamDelta(res, id, "reasoning_content", text); });
+			const onProgress = (message) => thoughts.line(message);
+			const onThinking = SHOW_MODEL_THINKING ? (event) => thoughts.thinking(event) : undefined;
 			const result = await serial(key, () => runInChat(chat, async () => {
 				const sessionSizesBefore = await sessionFileSizes(chat.folders.sessions);
 				try {
-					const initial = await runPi({ requestId: id, makePrompt: (requestWorkspace) => piPrompt(uploadText.instruction, files, requestWorkspace), sessionId, onProgress, chat, signal: stop.signal, choice, trace });
-					return await recoverUndeliveredArtifact({ instruction: uploadText.instruction, chat, sessionId, initial, onProgress, signal: stop.signal, choice, trace });
+					const initial = await runPi({ requestId: id, makePrompt: (requestWorkspace) => piPrompt(uploadText.instruction, files, requestWorkspace), sessionId, onProgress, onThinking, chat, signal: stop.signal, choice, trace });
+					return await recoverUndeliveredArtifact({ instruction: uploadText.instruction, chat, sessionId, initial, onProgress, onThinking, signal: stop.signal, choice, trace });
 				} finally {
 					// Still in the chat's queue, whether Pi answered, failed or was stopped. Pi's live events stand
 					// in when its session lines can't be read.

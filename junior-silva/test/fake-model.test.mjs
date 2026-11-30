@@ -277,3 +277,35 @@ test("with Gemini, real Pi holds no model key, its settings point at the proxy, 
 		await own.close();
 	}
 });
+
+// The model's own thinking in LibreChat's Thoughts box (JS_THINKING_DISPLAY=model), in each provider's format.
+// The heading's "**" is split across pieces on purpose, as a model's stream can split it.
+const SCRIPTED_THINKING = ["**Analyzing the", " Plaint Question*", "*\n\nThe user asks what a plaint is under Sri Lankan civil procedure."];
+
+for (const [provider, settings] of [["Claude", {}], ["Gemini", GEMINI_SETTINGS]]) {
+	test(`with JS_THINKING_DISPLAY=model, real Pi's ${provider} thinking streams to the Thoughts box, and the answer stays clean`, async () => {
+		const own = await startFakeModel();
+		const thinkingBridge = await startBridgeWithFakeModel(own.url, { environment: { ...settings, JS_THINKING_DISPLAY: "model" } });
+		try {
+			own.script([{ thinking: SCRIPTED_THINKING, text: "FAKE: A plaint starts a civil action." }]);
+			const reply = await askStreaming(thinkingBridge, newChat(), "What is a plaint?");
+			assert.equal(reply.status, 200);
+			assert.equal(reply.answer, "FAKE: A plaint starts a civil action.");
+			assert.match(reply.thoughts, /Analyzing the Plaint Question\n\nThe user asks what a plaint is under Sri Lankan civil procedure\./);
+			assert.doesNotMatch(reply.thoughts, /\*\*/);
+			assert.match(reply.thoughts, /planning the legal work/, "the step lines stay");
+		} finally {
+			await thinkingBridge.close();
+			await own.close();
+		}
+	});
+}
+
+test("by default the Thoughts box keeps today's step lines only, without the model's thinking", async () => {
+	fake.script([{ thinking: "FAKE-PRIVATE-WORKING-NOTE", text: "FAKE: done." }]);
+	const reply = await askStreaming(bridge, newChat(), "What is a plaint?");
+	assert.equal(reply.status, 200);
+	assert.equal(reply.answer, "FAKE: done.");
+	assert.match(reply.thoughts, /planning the legal work/);
+	assert.doesNotMatch(reply.thoughts, /FAKE-PRIVATE-WORKING-NOTE/);
+});

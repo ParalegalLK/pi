@@ -46,6 +46,9 @@ export async function startBridgeWithFakeModel(fakeModelUrl, { environment: over
 		JS_ALLOW_LOCAL_PI: "1",
 		ANTHROPIC_API_KEY: PROXY_REAL_KEY,
 		JS_MODEL_UPSTREAM: fakeModelUrl,
+		// Today's Thoughts box unless a test asks for the model's thinking. Set here, so a developer's
+		// pi/.env can't change it.
+		JS_THINKING_DISPLAY: "fixed",
 		...overrides,
 	};
 	delete environment.PI_THINKING;
@@ -89,13 +92,18 @@ export async function ask(bridge, chatId, text, options = {}) {
 	return { status: response.status, answer: body.choices?.[0]?.message?.content ?? "", error: body.error?.message };
 }
 
+// The streamed answer, and the text of LibreChat's Thoughts box (reasoning_content).
 export async function askStreaming(bridge, chatId, text) {
 	const response = await send(bridge, chatId, text, { stream: true });
 	let answer = "";
+	let thoughts = "";
 	for (const line of (await response.text()).split("\n")) {
-		if (line.startsWith("data: ") && line !== "data: [DONE]") answer += JSON.parse(line.slice(6)).choices?.[0]?.delta?.content ?? "";
+		if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
+		const delta = JSON.parse(line.slice(6)).choices?.[0]?.delta ?? {};
+		answer += delta.content ?? "";
+		thoughts += delta.reasoning_content ?? "";
 	}
-	return { status: response.status, answer };
+	return { status: response.status, answer, thoughts };
 }
 
 // Puts a file in a chat's published files, as the publish tool does, and returns a link to it the way a

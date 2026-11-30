@@ -6,6 +6,7 @@
 //
 // Script steps, one per model call:
 //   { text }                  a normal answer
+//   { thinking, text }        the model's thinking first, as a string or a list of streamed pieces
 //   { tool, input }           a tool call, matched to the tool name Pi lists
 //   { text, cutOff: true }    stops with max_tokens
 //   { text, streamError }     some text, then Anthropic's stream error event
@@ -34,10 +35,17 @@ function listedToolName(body, wanted) {
 // Gemini's path names the model: /models/<model>:streamGenerateContent.
 export const GEMINI_PATH = /^\/models\/([A-Za-z0-9._-]+):streamGenerateContent$/;
 
-// Gemini streams one JSON answer per "data:" line. A tool call is a functionCall part.
+// A step's thinking as its streamed pieces.
+function thinkingPieces(step) {
+	if (step.thinking === undefined) return [];
+	return Array.isArray(step.thinking) ? step.thinking : [step.thinking];
+}
+
+// Gemini streams one JSON answer per "data:" line. A tool call is a functionCall part, and thinking (a
+// thought summary) is a part marked thought: true.
 function streamGeminiAnswer(res, body, step, number, model) {
 	res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
-	const parts = [];
+	const parts = thinkingPieces(step).map((piece) => ({ text: piece, thought: true }));
 	if (step.text !== undefined) parts.push({ text: step.text });
 	if (step.tool) parts.push({ functionCall: { name: listedToolName(body, step.tool), args: step.input ?? {} } });
 	const chunk = { candidates: [{ content: { role: "model", parts }, finishReason: step.cutOff ? "MAX_TOKENS" : "STOP", index: 0 }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 }, modelVersion: model, responseId: `fake_${number}` };
@@ -50,6 +58,15 @@ function streamAnswer(res, body, step, number) {
 		message: { id: `msg_fake_${number}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } },
 	});
 	let index = 0;
+	// Claude's summarized thinking: a thinking block, its pieces, then the signature Claude always sends.
+	const thinking = thinkingPieces(step);
+	if (thinking.length) {
+		sseEvent(res, "content_block_start", { index, content_block: { type: "thinking", thinking: "", signature: "" } });
+		for (const piece of thinking) sseEvent(res, "content_block_delta", { index, delta: { type: "thinking_delta", thinking: piece } });
+		sseEvent(res, "content_block_delta", { index, delta: { type: "signature_delta", signature: `fake_signature_${number}` } });
+		sseEvent(res, "content_block_stop", { index });
+		index += 1;
+	}
 	if (step.text !== undefined) {
 		sseEvent(res, "content_block_start", { index, content_block: { type: "text", text: "" } });
 		sseEvent(res, "content_block_delta", { index, delta: { type: "text_delta", text: step.text } });
