@@ -36,9 +36,9 @@ async function closedAddress() {
 	return `http://127.0.0.1:${port}`;
 }
 
-// Starts the launcher with only the settings given, sends the lines, waits until done() or 10 s, then
-// a little longer to catch any extra reply, and returns every reply.
-async function launcherReplies(t, settings, lines, done) {
+// Starts the launcher with only the settings given, sends the lines, waits until done() or waitMs (10 s
+// unless given), then a little longer to catch any extra reply, and returns every reply.
+async function launcherReplies(t, settings, lines, done, waitMs = 10_000) {
 	const child = spawn(process.execPath, [launcherPath], { env: { PATH: process.env.PATH, ...settings }, stdio: ["pipe", "pipe", "ignore"] });
 	t.after(() => child.kill("SIGKILL"));
 	const replies = [];
@@ -52,7 +52,7 @@ async function launcherReplies(t, settings, lines, done) {
 		}
 	});
 	for (const line of lines) child.stdin.write(`${typeof line === "string" ? line : JSON.stringify(line)}\n`);
-	const deadline = Date.now() + 10_000;
+	const deadline = Date.now() + waitMs;
 	while (!done(replies) && Date.now() < deadline) await delay(20);
 	await delay(300);
 	return replies;
@@ -157,6 +157,50 @@ test("a line that isn't JSON gets the standard parse error, and isn't forwarded"
 	assert.deepEqual(replies, [{ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Invalid MCP request." } }]);
 	assert.equal(gateway.calls.length, 0);
 });
+
+// The bridge replies only when the tool has finished, so a long tool, such as a 60-page translation, sends nothing for minutes.
+const longCall = { jsonrpc: "2.0", id: "long", method: "tools/call", params: { name: "translator_siriwardena_translate_document", arguments: {} } };
+const longCallAnswer = { jsonrpc: "2.0", id: "long", result: { content: [{ type: "text", text: "The translated document is ready." }] } };
+
+test("a tool the bridge takes a while to answer still gets its reply", async (t) => {
+	const gateway = await startGateway(t, async () => {
+		await delay(3_000);
+		return { body: longCallAnswer };
+	});
+	const replies = await launcherReplies(t, { JS_GATEWAY_URL: gateway.url, JS_RUN_TOKEN: TOKEN }, [longCall], (seen) => seen.length >= 1);
+	assert.deepEqual(replies, [longCallAnswer]);
+});
+
+test("a tool call that runs past the launcher's time limit fails with its ID", async (t) => {
+	const gateway = await startGateway(t, async () => {
+		await delay(3_000);
+		return { body: longCallAnswer };
+	});
+	const started = Date.now();
+	const replies = await launcherReplies(t, { JS_GATEWAY_URL: gateway.url, JS_RUN_TOKEN: TOKEN, JS_TOOL_CALL_TIMEOUT_MS: "500" }, [longCall], (seen) => seen.length >= 1);
+	assert.deepEqual(replies, [{ jsonrpc: "2.0", id: "long", error: { code: -32000, message: "The legal tool took too long." } }]);
+	assert.ok(Date.now() - started < 2_500, "the time limit must end the call, not the bridge's late reply");
+});
+
+// Node's fetch gives up on a reply that hasn't started within 5 minutes, and cut a 60-page translation there.
+test("the sandbox launcher doesn't use fetch, so a long tool call isn't cut at 5 minutes", async () => {
+	const source = await readFile(launcherPath, "utf8");
+	assert.doesNotMatch(source, /\bfetch\s*\(/);
+});
+
+// The real proof, but it takes over 5 minutes, so it runs only when asked for.
+test(
+	"a tool the bridge answers after more than 5 minutes still gets its reply",
+	{ skip: !process.env.JS_SLOW_TESTS && "set JS_SLOW_TESTS=1 to run this 5-minute test" },
+	async (t) => {
+		const gateway = await startGateway(t, async () => {
+			await delay(310_000);
+			return { body: longCallAnswer };
+		});
+		const replies = await launcherReplies(t, { JS_GATEWAY_URL: gateway.url, JS_RUN_TOKEN: TOKEN }, [longCall], (seen) => seen.length >= 1, 330_000);
+		assert.deepEqual(replies, [longCallAnswer]);
+	},
+);
 
 test("the sandbox launcher loads nothing but Node's own modules, so it can't run a tool itself", async () => {
 	const source = await readFile(launcherPath, "utf8");

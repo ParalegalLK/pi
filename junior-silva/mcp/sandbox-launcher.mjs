@@ -3,10 +3,13 @@
 // it at junior-silva/mcp/launcher.mjs, where .pi/mcp.json already looks. It forwards every message from
 // Pi to the bridge's gateway with this run's token, and passes the bridge's replies back. It holds no
 // tool code and never runs a tool itself: if the bridge can't be reached, the call fails.
+import http from "node:http";
+import https from "node:https";
 import readline from "node:readline";
 
 // Pi's own tool timeout is 20 minutes (.pi/mcp.json). This is a little longer, so Pi decides first.
-const CALL_TIMEOUT_MS = 1_220_000;
+// JS_TOOL_CALL_TIMEOUT_MS shortens it in tests. The runner never sets it.
+const CALL_TIMEOUT_MS = Number(process.env.JS_TOOL_CALL_TIMEOUT_MS) || 1_220_000;
 const runToken = String(process.env.JS_RUN_TOKEN || "").trim();
 const gatewayUrl = (() => {
 	try {
@@ -27,21 +30,50 @@ function toolError(message) {
 	return Object.assign(new Error(message), { forPi: true });
 }
 
+// One POST, returning the reply's status and text. Not Node's fetch: the bridge replies only when the tool
+// has finished, and fetch gives up on a reply that hasn't started within 5 minutes, so a long translation
+// was cut there. node:http waits, and timeoutMs is the only limit.
+function postJson(url, headers, body, timeoutMs) {
+	return new Promise((resolve, reject) => {
+		const target = new URL(url);
+		const request = (target.protocol === "https:" ? https : http).request(target, {
+			method: "POST",
+			headers: { ...headers, "Content-Length": Buffer.byteLength(body) },
+		});
+		const timer = setTimeout(() => request.destroy(Object.assign(new Error("The tool call took too long"), { name: "TimeoutError" })), timeoutMs);
+		const finish = (error, reply) => {
+			clearTimeout(timer);
+			if (error) reject(error);
+			else resolve(reply);
+		};
+		request.on("response", (response) => {
+			const chunks = [];
+			response.on("data", (chunk) => chunks.push(chunk));
+			response.on("end", () => finish(undefined, { status: response.statusCode, text: Buffer.concat(chunks).toString("utf8") }));
+			response.on("close", () => {
+				if (!response.complete) finish(new Error("The bridge's reply was cut off"));
+			});
+		});
+		request.on("error", (error) => finish(error));
+		request.end(body);
+	});
+}
+
 async function forward(message) {
 	if (!gatewayUrl || !runToken) throw toolError("The legal tools aren't set up in this sandbox.");
-	const response = await fetch(gatewayUrl, {
-		method: "POST",
-		headers: { "Content-Type": "application/json", Authorization: `Bearer ${runToken}` },
-		body: JSON.stringify(message),
-		signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-	});
-	if (!response.ok) {
+	const response = await postJson(gatewayUrl, { "Content-Type": "application/json", Authorization: `Bearer ${runToken}` }, JSON.stringify(message), CALL_TIMEOUT_MS);
+	if (response.status < 200 || response.status > 299) {
 		// The bridge's short reason, such as "A tool call can be at most 4 MB", helps Pi recover.
-		const reason = (await response.json().catch(() => undefined))?.error;
+		let reason;
+		try {
+			reason = JSON.parse(response.text)?.error;
+		} catch {
+			reason = undefined;
+		}
 		throw toolError(typeof reason === "string" && reason.length <= 200 ? reason : `The legal tools refused this call (status ${response.status}).`);
 	}
 	if (response.status === 202) return undefined;
-	return response.json();
+	return JSON.parse(response.text);
 }
 
 readline.createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).on("line", (line) => {
