@@ -935,10 +935,20 @@ const server = createServer(async (req, res) => {
 			await trace.attachments(await describeUploads(chat.folders.uploads, retainedFiles, files), retainedFiles.length);
 			const streaming = body.stream !== false;
 			const includeStreamUsage = requestsStreamUsage(body);
-			if (streaming) { startStream(res, id); heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 15_000); }
 			// LibreChat's Thoughts box shows one kind of text: the model's own thinking with JS_THINKING_DISPLAY=model,
 			// or else the bridge's fixed step lines and "still working" notes, as before.
 			const thoughts = createThoughtsWriter((text) => { if (streaming) streamDelta(res, id, "reasoning_content", text); });
+			if (streaming) {
+				startStream(res, id);
+				// Every 15 s, a comment keeps the connection to LibreChat open. LibreChat drops comments, so the
+				// Thoughts box also gets invisible text after 15 s of quiet, which reaches the browser.
+				let beats = 0;
+				heartbeat = setInterval(() => {
+					beats += 1;
+					if (beats % 3 === 0) res.write(": keep-alive\n\n");
+					thoughts.keepAlive();
+				}, 5_000);
+			}
 			const onProgress = SHOW_MODEL_THINKING ? () => {} : (message) => thoughts.line(message);
 			const onThinking = SHOW_MODEL_THINKING ? (event) => thoughts.thinking(event) : undefined;
 			const result = await serial(key, () => runInChat(chat, async () => {

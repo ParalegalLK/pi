@@ -6,18 +6,25 @@
 // message_update whose assistantMessageEvent is thinking_start, then thinking_delta pieces, then
 // thinking_end. That's Gemini's thought summaries and Claude's summarized thinking. Neither provider
 // returns the raw chain of thought, and a redacted block has no pieces, so it writes nothing.
-export function createThoughtsWriter(write) {
+//
+// It also keeps the browser's page live. LibreChat drops the bridge's ": keep-alive" comments, so during a
+// long quiet step, such as a translation check, the browser got nothing for minutes, and its page could
+// stop updating although the answer came. keepAlive() writes a zero-width space after quietMs with nothing
+// written: invisible in the box, but real text that reaches the browser, as RAG Chat Server's heartbeat is.
+export function createThoughtsWriter(write, { now = () => Date.now(), quietMs = 15_000 } = {}) {
 	// The last two characters written, so new text starts on a fresh line.
 	let tail = "";
 	// A trailing "*" held back: it may be half of a "**" split across two pieces.
 	let heldStar = "";
 	let inThinking = false;
 	let lastWasThinking = false;
+	let lastWriteAt = now();
 
 	function out(text) {
 		if (!text) return;
 		write(text);
 		tail = (tail + text).slice(-2);
+		lastWriteAt = now();
 	}
 
 	// A fresh line, or a blank line before the next part, unless nothing has been written yet.
@@ -65,6 +72,14 @@ export function createThoughtsWriter(write) {
 				inThinking = true;
 			}
 			out(text);
+		},
+		// Called every few seconds. Says whether it wrote. It leaves the line tracking alone, so the
+		// next line or thinking piece starts where it would have.
+		keepAlive() {
+			if (now() - lastWriteAt < quietMs) return false;
+			write("\u200b");
+			lastWriteAt = now();
+			return true;
 		},
 	};
 }

@@ -88,3 +88,39 @@ test("a lone * held at the end of a block doesn't leak into the next one", () =>
 	for (const event of block("Next thought.")) writer.thinking(event);
 	assert.equal(text(), "Next thought.\n");
 });
+
+// The browser's page stalled during a long quiet step, because LibreChat drops comments.
+const ZERO_WIDTH_SPACE = String.fromCharCode(0x200b);
+
+test("after 15 s with nothing written, keepAlive writes one invisible character, and then waits again", () => {
+	let clock = 0;
+	const writes = [];
+	const writer = createThoughtsWriter((text) => writes.push(text), { now: () => clock });
+	clock = 14_999;
+	assert.equal(writer.keepAlive(), false, "not yet quiet for 15 s");
+	clock = 15_000;
+	assert.equal(writer.keepAlive(), true);
+	assert.deepEqual(writes, [ZERO_WIDTH_SPACE]);
+	clock = 20_000;
+	assert.equal(writer.keepAlive(), false, "the keep-alive itself counts as written text");
+	clock = 30_000;
+	assert.equal(writer.keepAlive(), true);
+	assert.deepEqual(writes, [ZERO_WIDTH_SPACE, ZERO_WIDTH_SPACE]);
+});
+
+test("real text resets the quiet time, and a keep-alive doesn't change where the next line starts", () => {
+	let clock = 0;
+	const writes = [];
+	const writer = createThoughtsWriter((text) => writes.push(text), { now: () => clock });
+	writer.line("Checking the progress of the document translation…");
+	clock = 10_000;
+	assert.equal(writer.keepAlive(), false, "a line was written 10 s ago");
+	clock = 25_000;
+	assert.equal(writer.keepAlive(), true);
+	writer.line("Sending the document for translation while preserving its legal meaning…");
+	assert.equal(
+		writes.join(""),
+		`Checking the progress of the document translation…\n${ZERO_WIDTH_SPACE}Sending the document for translation while preserving its legal meaning…\n`,
+		"no extra line break around the keep-alive",
+	);
+});
