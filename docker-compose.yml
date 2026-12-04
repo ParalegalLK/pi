@@ -83,6 +83,8 @@ services:
       JS_BRIDGE_CONTAINER: junior-silva-v2
       JS_GATEWAY_PORT: ${JS_GATEWAY_PORT:-8127}
       JS_SLOTS: ${JS_SLOTS:-3}
+      # A minute more than the bridge's JUNIOR_SILVA_PI_TIMEOUT_MS, so the bridge always ends a reply first.
+      JS_RUN_TIMEOUT_MS: ${JS_RUN_TIMEOUT_MS:-2760000}
     user: "1000:1000"
     # The Docker group, so it can use docker.sock without being root.
     group_add:

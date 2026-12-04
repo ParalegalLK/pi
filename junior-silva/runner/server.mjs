@@ -42,7 +42,9 @@ try {
 		host: setting("JS_RUNNER_HOST", "0.0.0.0"),
 		port: wholeNumber("JS_RUNNER_PORT", 8128),
 		maxRunsPerUser: wholeNumber("JS_MAX_RUNS_PER_USER", 2),
-		runTimeoutMs: wholeNumber("JS_RUN_TIMEOUT_MS", 1_200_000),
+		// A reply's container: 46 minutes, a minute more than the bridge's own limit
+		// (JUNIOR_SILVA_PI_TIMEOUT_MS), so the bridge always ends a reply first.
+		runTimeoutMs: wholeNumber("JS_RUN_TIMEOUT_MS", 2_760_000),
 		startTimeoutMs: wholeNumber("JS_START_TIMEOUT_MS", 60_000),
 		startGapMs: wholeNumber("JS_START_GAP_MS", 250),
 		sweepIntervalMs: wholeNumber("JS_SWEEP_INTERVAL_MS", 60_000),

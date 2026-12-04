@@ -263,6 +263,8 @@ const safeToolProgress = Object.freeze({
 	web_search_public_legal_sources: "Checking current public legal sources and recent developments…",
 	translator_siriwardena_translate_document: "Translating the document while preserving its legal meaning…",
 	translator_siriwardena_translate_text: "Translating the supplied text while preserving its legal meaning…",
+	translator_siriwardena_start_document: "Sending the document for translation while preserving its legal meaning…",
+	translator_siriwardena_document_status: "Checking the progress of the document translation…",
 	workbench_publish_artifact: "Preparing the completed file for secure download…",
 	librechat_prepare_document_preview: "Preparing an in-chat preview of the completed document…",
 });
@@ -618,7 +620,12 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, onThink
 	const sessionSizesBefore = await sessionFileSizes(chat.folders.sessions);
 	const startedAt = Date.now();
 	const thoughtController = createThoughtController(onProgress);
-	const timeoutMs = Number(env("JUNIOR_SILVA_PI_TIMEOUT_MS", "1200000"));
+	// A whole reply's limit: 45 minutes, so a long translation can be checked until it's done. The
+	// runner's own limit (JS_RUN_TIMEOUT_MS) is a minute longer, so this one always comes first.
+	const timeoutMs = Number(env("JUNIOR_SILVA_PI_TIMEOUT_MS", "2700000"));
+	// For tools that wait (services/translator.mjs): a translation still running near this time is
+	// handed back with its task_id, so the answer is written before the run is stopped.
+	chat.runEndsAt = startedAt + timeoutMs;
 	const cleanUps = [];
 	try {
 		// A message whose connection closed while it waited in the queue never starts Pi.

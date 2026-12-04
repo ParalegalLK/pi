@@ -60,6 +60,7 @@ Skills are separate instruction files. Pi sees their names, descriptions, and lo
 | [sri-lankan-legal-review](.agents/skills/sri-lankan-legal-review/SKILL.md) | Evidence-first review, multi-document classification, user evidence checkpoint, source-grounded findings, colour classification, annotation validation. |
 | [sri-lankan-legal-drafting](.agents/skills/sri-lankan-legal-drafting/SKILL.md) | Native drafting, use of precedent structure without treating it as law, RAG validation, placeholders, before/after changes, final validation and publication. |
 | [sri-lankan-legal-final-answer](.agents/skills/sri-lankan-legal-final-answer/SKILL.md) | Consistent source-grounded final legal answers: direct conclusion, authority hierarchy, factual application, calibrated uncertainty, claim-level Markdown citations, and answer-type-specific structure. |
+| [sri-lankan-legal-translation](.agents/skills/sri-lankan-legal-translation/SKILL.md) | Document translation as a translator job: start once, tell the user, keep checking until it is done or failed, deliver the PDF and DOCX. A reply can wait about 45 minutes; only a job still running near that limit is handed back with its task ID. Never re-sent, never rebuilt with Bash. |
 | [legal-docx-build](.agents/skills/legal-docx-build/SKILL.md) | Court-ready legal DOCX from Markdown, with continuous numbering, nested paragraphs, TOC, page numbering, and portable build scripts. |
 | [docx](.agents/skills/docx/SKILL.md) | Create/edit/analyse DOCX, tracked changes, comments, formatting, and extraction. |
 | [pdf](.agents/skills/pdf/SKILL.md) | PDF extraction, generation, splitting/merging, forms, and validation. |
@@ -148,9 +149,21 @@ Inputs: `source` (required), `operation` (required), `query`, `subject_query`, `
 
 #### `translator_siriwardena_translate_document`
 
-Translate a PDF, DOC, DOCX, or supported image between English, Sinhala, and Tamil with Translator Siriwardena. Returns translated text and local generated document paths when available.
+Translate a PDF, DOC, DOCX, or supported image between English, Sinhala, and Tamil with Translator Siriwardena. Returns translated text and local generated document paths when available. For a whole document, prefer translator_siriwardena_start_document.
 
 Inputs: `file_path` (required), `target_language` (required), `instructions`.
+
+#### `translator_siriwardena_start_document`
+
+Start translating a whole document (PDF, DOC, DOCX, or a supported image) between English, Sinhala, and Tamil with Translator Siriwardena. It returns a task_id within seconds while the translation keeps running on the translator; a long document can take many minutes. Then call translator_siriwardena_document_status with the task_id, and keep calling it until the translation is done or failed. Start each document only once. For short pasted text, use translator_siriwardena_translate_text.
+
+Inputs: `file_path` (required), `target_language` (required: English, Sinhala, or Tamil), `source_language`.
+
+#### `translator_siriwardena_document_status`
+
+Check a document translation started with translator_siriwardena_start_document. Each call waits up to about 90 seconds. When the translation is done, it delivers the translated PDF and DOCX and returns their protected download links. While it is still preparing, queued or running, it returns the progress with keep_checking: true: call it again with the same task_id, and keep calling it until the translation is done or failed. Only near this reply's time limit does keep_checking become false: then tell the user the translation is still running and give them the task_id. A failed translation is returned as an error with the reason. A task_id is kept for 24 hours.
+
+Inputs: `task_id` (required).
 
 #### `web_search_public_legal_sources`
 
@@ -193,6 +206,7 @@ So, for example:
 - “What does this Act say?” → Pi can find and retrieve the named primary Lex record and use RAG or web research as appropriate.
 - “What is the latest Gazette?” → Pi considers indexed sources and current public sources, respecting source limits.
 - “Review these agreements” → reads review skill, prepares the document set, asks the evidence checkpoint where needed, then finalises annotated reviews.
+- “Translate this 200-page PDF to Tamil” → reads `sri-lankan-legal-translation`, starts the job once and tells the user, keeps checking it until it is done or failed, then delivers the PDF and DOCX; only if it is still running near the reply's 45-minute limit does it give the user the task ID to ask about later.
 - “Draft a plaint” → reads drafting skill, may search private precedents and RAG, creates Markdown/DOCX through document skills, validates, publishes, and normally previews it.
 - “Make a legal due-diligence PPTX” → reads `pptx` skill, uses normal Pi Bash/code execution to run its scripts, publishes the completed PPTX, then prepares a LibreChat preview.
 

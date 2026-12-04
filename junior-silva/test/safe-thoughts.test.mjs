@@ -138,3 +138,12 @@ test("Pi lifecycle events produce only the safe thought vocabulary", () => {
 		assert.doesNotMatch(label, /\bpi\b|tool|skill|api[_-]?key|token|https?:|private\.example|secret|error/i);
 	}
 });
+
+test("the document translation job tools have their own lines, in the safe vocabulary", () => {
+	const start = safeProgressName("mcp__junior_silva_legal__translator_siriwardena_start_document");
+	const status = safeProgressName("mcp__junior_silva_legal__translator_siriwardena_document_status");
+	assert.equal(start, "Sending the document for translation while preserving its legal meaning…");
+	assert.equal(status, "Checking the progress of the document translation…");
+	for (const label of [start, status]) assert.doesNotMatch(label, /\bpi\b|tool|skill|api[_-]?key|token|https?:|error/i);
+	assert.match(safeFailureProgress("mcp__junior_silva_legal__translator_siriwardena_document_status"), /translation step/);
+});

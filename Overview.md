@@ -77,6 +77,7 @@ pi/
 │       ├── sri-lankan-legal-final-answer/   final legal-answer synthesis guidance
 │       ├── sri-lankan-legal-research/       direct catalogue versus legal-analysis routing
 │       ├── sri-lankan-legal-review/         evidence-first native review guidance
+│       ├── sri-lankan-legal-translation/    document translation jobs: start, check, deliver
 │       ├── writing-style/                   writing-quality guidance
 │       └── xlsx/                            workbook creation/recalculation guidance
 ├── .pi/
@@ -202,7 +203,9 @@ All tools are declared in junior-silva/mcp/server.mjs and exposed directly by .p
 | legal_validate_draft | Finds unresolved placeholders and basic hygiene issues in a draft. | Legal propositions still require RAG validation. |
 | rag_chat_research | Queries Sri Lankan legal research with authority links. | direct_answer is for research as the final answer; supporting_work_product is for research underpinning an email, letter, complaint, etc. |
 | legal_source_retrieve_details | Discovers indexed case values through `facet_values`; lists decisions through `case_catalog`; and finds/retrieves bounded source material. Cases, case passages and books use scoped Typesense search; Acts/constitutional material use Lex’s structured API for the original Act or exact section. | Start with `facet_values` for a judge-name variant, incomplete name, or another indexed value. It returns every targeted stored label and count, not a global top-facet sample. Use its exact returned labels in `case_catalog` (including multiple labels when the user asks for all matching records). `case_catalog` applies safe structured filters and returns paginated links. Use RAG for legal analysis and synthesis. |
-| translator_siriwardena_translate_document | Translates a supported document. | Returns localized generated files where the service provides them. |
+| translator_siriwardena_translate_document | Translates a supported document in one call. | Returns localized generated files where the service provides them. Keeps the call open for the whole translation; the job tools below are preferred for documents. |
+| translator_siriwardena_start_document | Starts a document translation as a job on the translator. | Returns a `task_id` within seconds. No payment step; the same queue as the translate website. |
+| translator_siriwardena_document_status | Checks a translation job, waiting up to about 90 seconds. | Called again until the job is done or failed. When done, publishes the translated PDF and DOCX, named after the upload; while running, returns the progress and `keep_checking`, which turns false only near the reply's 45-minute limit; a failed job is a tool error. A `task_id` is kept for 24 hours. |
 | translator_siriwardena_translate_text | Translates supplied text. | Avoids unnecessary document drafting. |
 | web_search_public_legal_sources | Searches current public legal/news sources. | No client personal facts in query; use RAG too when current sources may change stable law. |
 | workbench_publish_artifact | Publishes a final skill-created workspace artifact. | Only final user-facing artifact files in the configured workspace. |

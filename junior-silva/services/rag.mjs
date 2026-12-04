@@ -4,9 +4,9 @@ import { requestCompletion } from "../core/http.mjs";
 import { researchDelivery } from "../core/legal-research.mjs";
 import { temporalContext } from "../core/time.mjs";
 
-// Tells RAG who asked, so its usage record joins this request's: it stores the bridge's request ID as its
-// parent (server/usage-ledger.mjs). Native CLI runs have no metering, and send no IDs.
-function usageHeaders(metering) {
+// Tells RAG, or the translator, who asked, so its usage record joins this request's: it stores the bridge's
+// request ID as its parent (server/usage-ledger.mjs). Native CLI runs have no metering, and send no IDs.
+export function usageHeaders(metering) {
 	if (!metering) return {};
 	const headers = {
 		"X-LibreChat-User-Id": metering.userId,
