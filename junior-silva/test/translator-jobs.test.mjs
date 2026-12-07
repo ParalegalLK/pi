@@ -17,7 +17,7 @@ delete process.env.JS_NATIVE_DEV;
 const { createChatFolders, runInChat } = await import("../core/chat-scope.mjs");
 const { simplePdf } = await import("./fixtures/simple-pdf.mjs");
 const { dispatchMcpRequest, mcpTools } = await import("../mcp/server.mjs");
-const { documentTranslationStatus, startDocumentTranslation } = await import("../services/translator.mjs");
+const { documentTranslationStatus, startDocumentTranslation, translateDocument, translateText } = await import("../services/translator.mjs");
 
 const KEY = "test-translator-key";
 const NEW_JOB = "11111111-1111-4111-8111-111111111111";
@@ -28,6 +28,12 @@ const FAILED = "55555555-5555-4555-8555-555555555555";
 const UNKNOWN = "66666666-6666-4666-8666-666666666666";
 const PREPARING = "77777777-7777-4777-8777-777777777777";
 const DONE_NOW = "88888888-8888-4888-8888-888888888888";
+// Done jobs from a translator that meters them: their "done" reply carries the job's usage.
+const DONE_WITH_USAGE = "99999999-9999-4999-8999-999999999999";
+const ANOTHER_DONE_WITH_USAGE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const JOB_USAGE = { prompt_tokens: 17508, completion_tokens: 7027, total_tokens: 24535, prompt_tokens_details: { cached_tokens: 0 }, completion_tokens_details: { reasoning_tokens: 6078 } };
+// What the one-call tools' stream ends with.
+const CHAT_USAGE = { prompt_tokens: 4037, completion_tokens: 164, total_tokens: 4201 };
 // How long before the run's limit a translation still running is handed back (services/translator.mjs).
 const HAND_BACK_MS = 3 * 60_000;
 const METERING = { requestId: "chatcmpl-test-request", userId: "6aeb1539c0d293be53e05d50", conversationId: "3671c914-1d3b-5cf0-aecf-90f095522854", messageId: "f9c088a4-0000-4000-8000-000000000001", toolUsage: [] };
@@ -51,6 +57,7 @@ function jobReply(taskId) {
 	if (taskId === RUNNING || (taskId === FINISHING && seen < 3)) return [200, { task_id: taskId, status: "running", progress: 50, stage: "Translating HTML blocks", pages: 2, minutes_running: 3 }];
 	if (taskId === FINISHING) return [200, { task_id: taskId, status: "done", progress: 100, pages: 2, files: files("lease_translated.pdf") }];
 	if (taskId === FAKE_PDF) return [200, { task_id: taskId, status: "done", progress: 100, pages: 2, files: files("conversion_failed.pdf") }];
+	if (taskId === DONE_WITH_USAGE || taskId === ANOTHER_DONE_WITH_USAGE) return [200, { task_id: taskId, status: "done", progress: 100, pages: 10, files: files("lease_translated.pdf"), usage: JOB_USAGE }];
 	if (taskId === FAILED) return [200, { task_id: taskId, status: "failed", error: "Document exceeds 500 pages." }];
 	return [404, { detail: "Unknown translation job, or one older than 24 hours. Start a new translation." }];
 }
@@ -82,6 +89,13 @@ before(async () => {
 		}
 		const job = url.pathname.match(/^\/agent\/translations\/([^/]+)$/);
 		if (req.method === "GET" && job) return send(...jobReply(job[1]));
+		// The one-call tools: a stream that ends with the request's usage, as the translator's does.
+		if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
+			res.writeHead(200, { "Content-Type": "text/event-stream" });
+			res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "Translated test text." }, finish_reason: null }] })}\n\n`);
+			res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: CHAT_USAGE })}\n\n`);
+			return res.end("data: [DONE]\n\n");
+		}
 		return send(404, { detail: "Not Found" });
 	});
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -203,6 +217,59 @@ test("a PDF the translator couldn't make is skipped, and the DOCX still arrives"
 	assert.equal(result.status, "done");
 	assert.deepEqual(result.artifacts.map((item) => item.name), ["lease_translated.docx"]);
 	assert.match(result.notes.join(" "), /PDF couldn't be delivered.*not a valid PDF/);
+});
+
+test("a finished job's usage goes into the reply's meter, once per job", async () => {
+	const first = { ...METERING, toolUsage: [] };
+	const result = await runInChat({ ...chatA, metering: first }, () => documentTranslationStatus({ task_id: DONE_WITH_USAGE }, {}, { waitMs: 0 }));
+	assert.equal(result.status, "done");
+	assert.deepEqual(first.toolUsage, [JOB_USAGE]);
+
+	// Checked again in a later reply: the files come again, but the tokens were spent once.
+	const later = { ...METERING, toolUsage: [] };
+	const again = await runInChat({ ...chatA, metering: later }, () => documentTranslationStatus({ task_id: DONE_WITH_USAGE }, {}, { waitMs: 0 }));
+	assert.equal(again.status, "done");
+	assert.equal(again.artifacts.length, 2);
+	assert.deepEqual(later.toolUsage, []);
+
+	// Another job counts on its own.
+	await runInChat({ ...chatA, metering: later }, () => documentTranslationStatus({ task_id: ANOTHER_DONE_WITH_USAGE }, {}, { waitMs: 0 }));
+	assert.deepEqual(later.toolUsage, [JOB_USAGE]);
+});
+
+test("a finished job without usage, from a translator that doesn't meter yet, adds nothing", async () => {
+	const metering = { ...METERING, toolUsage: [] };
+	const result = await runInChat({ ...chatA, metering }, () => documentTranslationStatus({ task_id: DONE_NOW }, {}, { waitMs: 0 }));
+	assert.equal(result.status, "done");
+	assert.deepEqual(metering.toolUsage, []);
+});
+
+test("the one-call tools send the user's IDs, and add each call's usage to the meter", async () => {
+	calls.length = 0;
+	const metering = { ...METERING, toolUsage: [] };
+	const text = await runInChat({ ...chatA, metering }, () => translateText({ text: "A short test sentence.", target_language: "Tamil" }));
+	const document = await runInChat({ ...chatA, metering }, () => translateDocument({ file_path: lease, target_language: "Tamil" }));
+
+	assert.equal(text.translation, "Translated test text.");
+	assert.equal(document.response, "Translated test text.");
+	assert.deepEqual(metering.toolUsage, [CHAT_USAGE, CHAT_USAGE], "each call's own usage, once");
+	assert.equal(calls.length, 2);
+	for (const call of calls) {
+		assert.equal(`${call.method} ${call.path}`, "POST /v1/chat/completions");
+		assert.equal(call.headers["x-usage-caller"], "junior-silva");
+		assert.equal(call.headers["x-librechat-user-id"], METERING.userId);
+		assert.equal(call.headers["x-librechat-conversation-id"], METERING.conversationId);
+		assert.equal(call.headers["x-librechat-message-id"], METERING.messageId);
+		assert.equal(call.headers["x-usage-parent-request"], METERING.requestId);
+	}
+});
+
+test("without a meter, like the native CLI's, the one-call tools send no IDs and still translate", async () => {
+	calls.length = 0;
+	const text = await runInChat({ ...chatA, metering: undefined }, () => translateText({ text: "A short test sentence.", target_language: "Tamil" }));
+	assert.equal(text.translation, "Translated test text.");
+	assert.equal(calls[0].headers["x-usage-caller"], undefined);
+	assert.equal(calls[0].headers["x-librechat-user-id"], undefined);
 });
 
 test("a failed job and an unknown job are real tool errors, with the reason", async () => {

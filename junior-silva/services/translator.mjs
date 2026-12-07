@@ -23,17 +23,25 @@ export function translatedOutputName(link, index = 0) {
 function visibleResponse(value) {
 	return String(value || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
+
+// The translator's tokens go into this reply's meter, which the bridge adds to what LibreChat is told
+// (server/openai.mjs), as RAG's do (services/rag.mjs). Native CLI runs have no meter.
+function addToMeter(usage) {
+	if (usage && typeof usage === "object") currentChat().metering?.toolUsage?.push(usage);
+}
+
 async function translate(content, sourcePath, onProgress = () => {}) {
 	const parts = [{ type: "text", text: content }];
 	if (sourcePath) {
 		const file = await inputFile(sourcePath);
 		parts.push({ type: "file", file: { filename: file.name, mime_type: "application/octet-stream", file_data: `data:application/octet-stream;base64,${file.base64}` } });
 	}
+	// The translator ends its stream with its real usage, and keeps a usage record tagged with these IDs.
 	return requestCompletion(`${translatorBase()}/v1/chat/completions`, {
 		method: "POST",
-		headers: { "Content-Type": "application/json", Authorization: `Bearer ${requiredEnv("TRANSLATOR_API_KEY")}` },
+		headers: { "Content-Type": "application/json", Authorization: `Bearer ${requiredEnv("TRANSLATOR_API_KEY")}`, ...usageHeaders(currentChat().metering) },
 		body: JSON.stringify({ model: "translate-chat", stream: true, messages: [{ role: "user", content: parts }] }),
-	}, "Translator Siriwardena", 1_200_000, onProgress);
+	}, "Translator Siriwardena", 1_200_000, onProgress, addToMeter);
 }
 export async function translateText(args, { onProgress = () => {} } = {}) {
 	onProgress(`Translator Siriwardena is translating the supplied text to ${args.target_language}…`);
@@ -61,6 +69,19 @@ const STILL_WORKING = new Set(["preparing", "queued", "running"]);
 // A translation still running this long before the run's limit (chat.runEndsAt, server/openai.mjs) is
 // handed back with its task_id, so the answer is written before the run is stopped.
 const HAND_BACK_MS = 3 * 60_000;
+// Jobs whose usage is already in a reply's meter. A finished job can be checked again, in this reply or a
+// later one, and its files delivered again, but its tokens were spent once. Kept in this process, so a bridge
+// restart forgets them, and for a day: the translator forgets a job after that.
+const COUNTED_JOBS = new Map();
+const COUNTED_FOR_MS = 24 * 60 * 60_000;
+
+function addJobUsageOnce(taskId, usage) {
+	const now = Date.now();
+	for (const [id, countedAt] of COUNTED_JOBS) if (now - countedAt > COUNTED_FOR_MS) COUNTED_JOBS.delete(id);
+	if (!usage || typeof usage !== "object" || COUNTED_JOBS.has(taskId)) return;
+	COUNTED_JOBS.set(taskId, now);
+	addToMeter(usage);
+}
 
 // The name the user gave an upload. The bridge stores uploads under their content hash, and keeps their names
 // in the uploads folder's .manifest.json (server/openai.mjs). Pi can't write to that folder.
@@ -152,6 +173,8 @@ export async function documentTranslationStatus(args, { onProgress = () => {} } 
 				: "This reply is near its time limit. Tell the user the translation is still running, give them the task_id, and say they can ask for it later.",
 		};
 	}
+	// The job's tokens (its "done" reply's usage), once, before delivery: they were spent either way.
+	addJobUsageOnce(taskId, job.usage);
 	const operation = await operationDirectory("translation");
 	const files = [];
 	const notes = [];
