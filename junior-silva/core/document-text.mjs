@@ -1,8 +1,10 @@
 import path from "node:path";
 import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import mammoth from "mammoth";
 import pdfParse from "pdf-parse/lib/pdf-parse.js";
-import { readChatFile } from "./chat-scope.mjs";
+import { currentChat, readChatFile } from "./chat-scope.mjs";
 import { env } from "./environment.mjs";
 
 async function docxText(bytes) {
@@ -54,6 +56,9 @@ async function imageText(filename, bytes) {
 export const PARSER_FORMATS = new Set([".pdf", ".docx", ".doc", ".odt", ".xls", ".xlsx", ".pptx", ".png", ".jpg", ".jpeg"]);
 // The parser refuses a result above this itself (MAX_MARKDOWN_BYTES in its api/uploads.py).
 const PARSER_MAX_MARKDOWN_BYTES = 1024 * 1024;
+// The parser refuses larger uploads itself (MAX_SOURCE_BYTES in its api/uploads.py).
+const PARSER_MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const TEXT_EXTENSIONS = new Set([".txt", ".md", ".json"]);
 
 /** The parser's settings, or undefined when it isn't configured (the local readers are used then). */
 export function parserSettings() {
@@ -176,14 +181,61 @@ export function reviewTextFromMarkdown(markdown) {
 	return { text: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim(), context };
 }
 
-export async function extractDocumentText(filename) {
-	const { bytes } = await readChatFile(filename);
-	const extension = path.extname(filename).toLowerCase();
-	if ([".txt", ".md", ".json"].includes(extension)) return bytes.toString("utf8");
-	if (extension === ".docx") return docxText(bytes);
-	if (extension === ".pdf") return pdfText(bytes);
-	if ([".png", ".jpg", ".jpeg"].includes(extension)) return imageText(filename, bytes);
+/** The first 32 hex characters of a file's SHA-256: names its saved reading, so the same content is read once. */
+export function documentFingerprint(bytes) {
+	return createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+}
+
+// Written beside the target and renamed, so a read that stops halfway never leaves a partial file to reuse.
+export async function saveText(destination, text) {
+	await mkdir(path.dirname(destination), { recursive: true });
+	const partial = `${destination}.${randomUUID()}.partial`;
+	await writeFile(partial, text, "utf8");
+	await rename(partial, destination);
+}
+
+/**
+ * The parser's Markdown for one file of this chat (as readChatFile returns it), read once: it's saved in
+ * the chat's artifacts folder under the content's fingerprint, and document_read and the reviewer both
+ * reuse it from there. A review reads each document in several steps, so without this every step would
+ * be a new parser run. Returns { markdown, markdownPath, reused }.
+ */
+export async function parsedMarkdown(file, settings = parserSettings(), { onProgress = () => {} } = {}) {
+	if (!settings) throw new Error("The document parser is not configured");
+	const markdownPath = path.join(currentChat().folders.artifacts, "parsed", `${documentFingerprint(file.bytes)}.md`);
+	const saved = await readFile(markdownPath, "utf8").catch(() => undefined);
+	if (saved !== undefined) return { markdown: saved, markdownPath, reused: true };
+	if (file.bytes.length > PARSER_MAX_UPLOAD_BYTES) throw new Error(`${file.name} is larger than the document parser's 25 MB limit.`);
+	onProgress(`Reading ${file.name} with the document parser…`);
+	const { markdown } = await parserMarkdown(file.name, file.bytes, settings, { onProgress });
+	await saveText(markdownPath, markdown);
+	return { markdown, markdownPath, reused: false };
+}
+
+/**
+ * A chat file's text for review: { text, context, method }. With the parser configured, its formats go
+ * through the parser (once per file, parsedMarkdown) and become anchor text; Word tracked edits and
+ * comments come back separately as context. Text files, and everything when the parser isn't
+ * configured, use the local readers, which can't read scanned pages.
+ */
+export async function extractDocument(filename, { onProgress = () => {} } = {}) {
+	const file = await readChatFile(filename);
+	const extension = path.extname(file.name).toLowerCase();
+	if (TEXT_EXTENSIONS.has(extension)) return { text: file.bytes.toString("utf8"), context: "", method: "text" };
+	const settings = parserSettings();
+	if (settings && PARSER_FORMATS.has(extension)) {
+		const { markdown } = await parsedMarkdown(file, settings, { onProgress });
+		return { ...reviewTextFromMarkdown(markdown), method: "document-parser" };
+	}
+	if (extension === ".docx") return { text: await docxText(file.bytes), context: "", method: "local" };
+	if (extension === ".pdf") return { text: await pdfText(file.bytes), context: "", method: "local" };
+	if ([".png", ".jpg", ".jpeg"].includes(extension)) return { text: await imageText(filename, file.bytes), context: "", method: "local" };
+	if (PARSER_FORMATS.has(extension)) throw new Error(`${file.name} needs the document parser, which is not configured; convert it to PDF or DOCX first.`);
 	throw new Error(`Multi-document review cannot extract ${extension || "this file type"}; convert it to PDF, DOCX, Markdown, text, or a supported image first.`);
+}
+
+export async function extractDocumentText(filename, options) {
+	return (await extractDocument(filename, options)).text;
 }
 
 export async function buildReviewPacket(files, primaryFile) {
@@ -192,9 +244,12 @@ export async function buildReviewPacket(files, primaryFile) {
 	const sections = [];
 	for (const [index, filename] of ordered.entries()) {
 		const absolute = path.resolve(filename);
-		const text = (await extractDocumentText(absolute)).trim();
+		const { text: extracted, context } = await extractDocument(absolute);
+		const text = extracted.trim();
 		if (!text) throw new Error(`${path.basename(absolute)} did not contain extractable text`);
-		sections.push(`# Document ${index + 1}: ${path.basename(absolute)}${absolute === primary ? " (PRIMARY AGREEMENT)" : " (RELATED DOCUMENT / ANNEXURE)"}\n\n${text}`);
+		// Tracked edits and comments inform the review but are never wording a finding can anchor to.
+		const trackedChanges = context ? `\n\n## Tracked edits and comments in ${path.basename(absolute)} (context only; not anchorable wording)\n\n${context.replace(/^#/gm, "###")}` : "";
+		sections.push(`# Document ${index + 1}: ${path.basename(absolute)}${absolute === primary ? " (PRIMARY AGREEMENT)" : " (RELATED DOCUMENT / ANNEXURE)"}\n\n${text}${trackedChanges}`);
 	}
 	return sections.join("\n\n---\n\n");
 }

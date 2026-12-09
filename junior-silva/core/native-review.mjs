@@ -160,7 +160,8 @@ export async function readDocumentSet(args, { onProgress = () => {} } = {}) {
 	if (!files.some((file) => file.role === "review_target")) throw new Error("Select at least one document to review.");
 	const documents = [];
 	for (const file of files) {
-		const text = (await extractDocumentText(file.absolute)).trim();
+		// The first read of each document goes to the parser when it's configured; later steps reuse that reading.
+		const text = (await extractDocumentText(file.absolute, { onProgress })).trim();
 		if (!text) throw new Error(file.name + " did not contain extractable text");
 		documents.push({
 			path: file.absolute,
