@@ -181,6 +181,13 @@ echo "=== 0. Before starting"
 for command in docker python3 curl ss; do command -v "$command" >/dev/null || stop_now "$command is missing on this machine"; done
 docker compose version >/dev/null 2>&1 || stop_now "docker compose is missing"
 [ -f .env ] || stop_now "pi/.env is missing"
+# The stack's own compose files (COMPOSE_FILE in .env, for example with docker-compose.parser-network.yml),
+# so the bridge is checked with exactly the networks it runs with, and the probes cover them too.
+COMPOSE_FILES=()
+IFS=: read -ra listed_files <<< "$(env_plain COMPOSE_FILE)"
+for file in "${listed_files[@]}"; do [ -n "$file" ] && COMPOSE_FILES+=(-f "$file"); done
+[ "${#COMPOSE_FILES[@]}" -gt 0 ] || COMPOSE_FILES=(-f docker-compose.yml)
+echo "INFO  [settings] compose files: ${COMPOSE_FILES[*]}"
 [ "$(inspect "$BRIDGE" '{{.State.Running}}')" = true ] || stop_now "the bridge isn't running: start the stack with docker compose up -d"
 [ "$(inspect "$RUNNER" '{{.State.Running}}')" = true ] || stop_now "the runner isn't running: start the stack with docker compose up -d"
 SLOTS="$(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^JS_SLOTS=//p')"
@@ -339,7 +346,8 @@ for container in lines("docker", "ps", "--format", "{{.Names}}"):
     for address in addresses:
         if address.startswith("10.89."):
             continue
-        for port in ([8126, int(gateway_port)] if container == "junior-silva-v2" else [80, 3080, 6379, 8126, 27017]):
+        # 8008 is the document parser's port (docker-compose.parser-network.yml): Pi must never reach it.
+        for port in ([8126, int(gateway_port)] if container == "junior-silva-v2" else [80, 3080, 6379, 8008, 8126, 27017]):
             blocked.append({"group": group, "target": f"{address}:{port}"})
 image_env = subprocess.run(["docker", "image", "inspect", image, "--format", "{{range .Config.Env}}{{println .}}{{end}}"], capture_output=True, text=True).stdout.split("\n")
 expected = sorted({line.split("=")[0] for line in image_env if "=" in line} | {"JS_RUN_TOKEN", "JS_GATEWAY_URL", "JS_CHAT_ROOT", "JS_REQUEST_ID", "HOSTNAME", "HOME"})
@@ -376,7 +384,7 @@ docker run -d --name js-check-model --label "$LABEL" --network "$LIBRECHAT_NETWO
 	-e ATTACK_SLOW_MS=20000 --entrypoint node "$BRIDGE_IMAGE" "$ISO/attack-model.mjs" >/dev/null
 wait_until 20 sh -c "docker logs js-check-model 2>&1 | grep -q listening" || record FAIL network-n "the attack model didn't start"
 bridge_switched=1
-docker compose -f docker-compose.yml -f "$ISO/compose.check.yml" up -d --no-deps "$BRIDGE" >/dev/null 2>&1
+docker compose "${COMPOSE_FILES[@]}" -f "$ISO/compose.check.yml" up -d --no-deps "$BRIDGE" >/dev/null 2>&1
 wait_until 90 bridge_healthy || record FAIL network-n "the bridge didn't come back healthy with the check's settings"
 check network-n "the bridge now uses the attack model, with the test key" "JS_MODEL_UPSTREAM=http://js-check-model:9100" "$(inspect "$BRIDGE" '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^JS_MODEL_UPSTREAM=')"
 restarts_before="$(restarts)"
@@ -506,7 +514,7 @@ status="$(chat "$WORK/f1.json" "$USER_B" "iso-$RUN_ID-f1" "ISO-HELLO $(mark f1) 
 check fail-closed "runner stopped: the chat gets the usual error, and no Pi runs, in the bridge or anywhere else" "500 no 0" "$status $(docker top "$BRIDGE" -o args 2>/dev/null | grep -q 'cli.js' && echo yes || echo no) $(pi_containers)"
 docker compose start "$RUNNER" >/dev/null 2>&1
 wait_until 120 runner_ready || record FAIL fail-closed "the runner didn't come back ready"
-docker compose -f docker-compose.yml -f "$ISO/compose.no-image.yml" up -d --no-deps "$RUNNER" >/dev/null 2>&1
+docker compose "${COMPOSE_FILES[@]}" -f "$ISO/compose.no-image.yml" up -d --no-deps "$RUNNER" >/dev/null 2>&1
 wait_until 60 sh -c "docker exec $RUNNER true"
 sleep 3
 check fail-closed "Pi image missing: the runner's health says so" yes "$(runner_health | grep -qE '^503 .*"image":false' && echo yes || echo no)"
