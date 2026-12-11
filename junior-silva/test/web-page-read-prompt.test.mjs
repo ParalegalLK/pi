@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import juniorSilvaLegalContext from "../../.pi/extensions/junior-silva-legal-context.ts";
+import { mcpTools } from "../mcp/server.mjs";
 
 // Builds the system prompt the way Pi does: every before_agent_start handler extends it in turn.
 function systemPrompt() {
@@ -27,4 +28,10 @@ test("the research skill opens official PDFs with web_page_read instead of downl
 	const skill = await readFile(new URL("../../.agents/skills/sri-lankan-legal-research/SKILL.md", import.meta.url), "utf8");
 	assert.match(skill, /open the linked official primary PDF with `web_page_read` and read its `markdown_path`/);
 	assert.doesNotMatch(skill, /download the linked official primary PDF into the current workspace/);
+});
+
+test("the web search tool's own description points to web_page_read, not to a download in the workspace", () => {
+	const search = mcpTools.find((tool) => tool.name === "web_search_public_legal_sources");
+	assert.match(search.description, /open the linked official primary PDF with web_page_read and read its markdown_path/);
+	assert.doesNotMatch(search.description, /in the workspace/);
 });
