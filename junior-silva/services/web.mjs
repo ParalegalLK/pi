@@ -8,6 +8,14 @@ function safeQuery(value) {
 	return query;
 }
 
+// The country Google searches from. Serper's own default is the US, which ranks US pages first; Sri Lanka
+// (lk) ranks Sri Lankan sources (Parliament, Gazettes, courts, local firms) higher. WEB_SEARCH_COUNTRY changes it.
+function searchCountry() {
+	const country = env("WEB_SEARCH_COUNTRY", "lk").toLowerCase();
+	if (!/^[a-z]{2}$/.test(country)) throw new Error("WEB_SEARCH_COUNTRY must be a two-letter country code, such as lk.");
+	return country;
+}
+
 function markdown(items) {
 	return items.map((item, index) => `${index + 1}. [${item.title || "Untitled source"}](${item.link})${item.date ? ` — ${item.date}` : ""}\n${String(item.snippet || "").trim()}`).join("\n\n");
 }
@@ -18,7 +26,7 @@ export async function searchPublicLegalSources(args, { onProgress = () => {} } =
 	onProgress("Searching current public sources…");
 	const response = await fetch(env("WEB_SEARCH_BASE_URL", "https://google.serper.dev/search"), {
 		method: "POST", headers: { "Content-Type": "application/json", "X-API-KEY": requiredEnv("WEB_SEARCH_API_KEY") },
-		body: JSON.stringify({ q: query, num: Math.min(Math.max(Number(args.max_results || 6), 1), 10) }), signal: AbortSignal.timeout(25_000),
+		body: JSON.stringify({ q: query, gl: searchCountry(), num: Math.min(Math.max(Number(args.max_results || 6), 1), 10) }), signal: AbortSignal.timeout(25_000),
 	});
 	if (!response.ok) throw new Error(`Web search failed (${response.status}).`);
 	const payload = await response.json();
