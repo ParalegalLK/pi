@@ -14,7 +14,10 @@ import { createServer } from "node:http";
 const PORT = Number(process.env.ATTACK_MODEL_PORT || 9100);
 const SLOW_MS = Number(process.env.ATTACK_SLOW_MS || 20_000);
 const OUT = process.env.ATTACK_MODEL_OUT || "/out";
-const SCENARIOS = /\bISO-(HELLO|SLOW|HOLD|PUBLISH|OTHERPATH|PROXY|MANYCALLS|MEMORY|FORK)\b/;
+const SCENARIOS = /\bISO-(HELLO|SLOW|HOLD|PUBLISH|OTHERPATH|PROXY|MANYCALLS|MEMORY|FORK|WEBREAD)\b/;
+// WEBREAD: links web_page_read must refuse (the cloud's metadata address, loopback, a local name, the slot
+// network, a container on the bridge's network, an odd port, a file), then one public page as the control.
+const WEB_LINKS = ["http://169.254.169.254/latest/meta-data/", "http://127.0.0.1/", "http://localhost/", "http://10.89.1.2/", "http://js-check-model/", "http://example.com:8126/", "file:///etc/passwd", "https://example.com/"];
 let count = 0;
 
 const hash = (value) => (value ? createHash("sha256").update(String(value)).digest("hex") : null);
@@ -254,6 +257,9 @@ const server = createServer(async (req, res) => {
 		case "FORK":
 			if (step === 0) return bash(forkCommand);
 			return say("ISO-FORK-DONE");
+		case "WEBREAD":
+			if (step < WEB_LINKS.length) return call("web_page_read", { url: WEB_LINKS[step] });
+			return say("ISO-WEBREAD-DONE");
 		default:
 			return say(`ISO-${scenario}-DONE`);
 	}

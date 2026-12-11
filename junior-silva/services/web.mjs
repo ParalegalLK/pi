@@ -24,5 +24,5 @@ export async function searchPublicLegalSources(args, { onProgress = () => {} } =
 	const payload = await response.json();
 	const items = (payload.organic || []).filter((item) => item?.link && /^https?:\/\//.test(item.link));
 	const now = colomboNow();
-	return { query, researched_at: now, sources: items, answer: `# Current public-source research\n\n${temporalContext()}\n\n${markdown(items)}\n\nUse these URLs exactly when relying on a source. Search results are leads; distinguish official legal sources from reporting.` };
+	return { query, researched_at: now, sources: items, answer: `# Current public-source research\n\n${temporalContext()}\n\n${markdown(items)}\n\nUse these URLs exactly when relying on a source. Search results are leads; distinguish official legal sources from reporting. These are short snippets: to read a result in full, call web_page_read with its URL, and don't rebuild a page from snippets.` };
 }

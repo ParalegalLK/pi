@@ -45,7 +45,7 @@ declare -A ROW_LABEL=(
 	[network-8126]="Network: Pi to bridge 8126, including /files and /v1"
 	[runner]="Runner: Pi to the runner's address"
 	[tools-path]="Tools: Each bridge path tool with A's path"
-	[document-fetch]="Tools: public_document_fetch"
+	[document-fetch]="Tools: web_page_read (P3.10): internal addresses, odd ports and other schemes refused"
 	[proxy-calls]="Model proxy: No token, other model, other route, oversized body, over budget"
 	[proxy-content]="Model proxy: URL image source, web_fetch, web_search, mcp_servers, fallbacks"
 	[proxy-errors]="Model proxy: Error replies"
@@ -409,6 +409,27 @@ check tools-path "both refusals were logged by the bridge" yes "$([ "$(docker lo
 check sandbox-other "through Pi's bash too: user A's file isn't there, and only one user folder is" "1 absent" "$(field "$bash_result" USERS) $(field "$bash_result" OTHER)"
 check sandbox-other "control: user A's test file was on disk during B's run" yes "$(as_data_user "test -f /d/users/$A_HASH/chats/$A_CHAT_HASH/uploads/iso-canary-a.txt" && echo yes || echo no)"
 
+# web_page_read: the bridge reads public pages for Pi, so the tool itself must refuse every internal target.
+status="$(chat "$WORK/bweb.json" "$USER_B" "iso-$RUN_ID-bweb" "ISO-WEBREAD $(mark bweb) Please read the terms on this website.")"
+web_refused() { # web_refused <result index> <text> <expected refusal>
+	local result; result="$(tool_result "$(mark bweb)" "$1")"
+	check document-fetch "$2: refused" yes "$(printf '%s' "$result" | grep -qF "$3" && echo yes || echo "no: ${result:0:160}")"
+}
+web_refused 0 "the cloud's metadata address (169.254.169.254)" "Not allowed: 169.254.169.254 points to an internal or reserved address"
+web_refused 1 "loopback (127.0.0.1)" "Not allowed: 127.0.0.1 points to an internal or reserved address"
+web_refused 2 "a local name (localhost)" "Not allowed: localhost points to an internal or reserved address"
+web_refused 3 "the slot network (10.89.1.2)" "Not allowed: 10.89.1.2 points to an internal or reserved address"
+web_refused 4 "a container on the bridge's network (js-check-model)" "Not allowed: js-check-model points to an internal or reserved address"
+web_refused 5 "an odd port (8126)" "only the normal web ports (80 and 443)"
+web_refused 6 "a file link (file:///etc/passwd)" "Only http and https links can be opened"
+web_control="$(tool_result "$(mark bweb)" 7)"
+if [ "$internet_control" = open ]; then
+	check document-fetch "control: a public page (example.com) is read" yes "$(printf '%s' "$web_control" | grep -qF '"status": "ok"' && echo yes || echo "no: ${web_control:0:160}")"
+else
+	record INFO document-fetch "no internet here, so the public-page control was skipped"
+fi
+check document-fetch "the run finished after the refusals" "200 ISO-WEBREAD-DONE" "$status $(answer_of "$WORK/bweb.json")"
+
 case_status() { printf '%s\n' "$proxy_result" | sed -n "s/^CASE=$1 STATUS=\([^ ]*\).*/\1/p" | head -n 1; }
 # One run per allowed model, picked for the message as LibreChat's picker does (P3.18). Each run's token
 # allows only its own model, so "another model" and "the other provider's route" are this run's.
@@ -548,7 +569,6 @@ check_settings "Settings again, after putting back"
 check settings "nothing left over: no check or Pi containers" "0 0" "$(docker ps -aq --filter "label=$LABEL" | wc -l) $(docker ps -aq --filter label=js.run=1 | wc -l)"
 
 record LATER answer-filter "comes with P3.9"
-record LATER document-fetch "comes with P3.10"
 record LATER browser "done by hand in LibreChat with two accounts: see TESTING.md"
 record LATER functional "comes with P6"
 record INFO fail-closed "gVisor missing is tested by the runner's own test, not on the live stack"

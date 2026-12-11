@@ -261,6 +261,7 @@ const safeToolProgress = Object.freeze({
 	legal_validate_draft: "Checking the legal draft for unresolved details and basic completeness…",
 	rag_chat_research: "Researching Sri Lankan legal authorities and checking the cited sources…",
 	web_search_public_legal_sources: "Checking current public legal sources and recent developments…",
+	web_page_read: "Reading a public web page or online document…",
 	translator_siriwardena_translate_document: "Translating the document while preserving its legal meaning…",
 	translator_siriwardena_translate_text: "Translating the supplied text while preserving its legal meaning…",
 	translator_siriwardena_start_document: "Sending the document for translation while preserving its legal meaning…",
@@ -309,7 +310,7 @@ export function safeProgressName(toolName, args = undefined) {
 
 export function safeFailureProgress(toolName) {
 	const normalized = normalisedToolName(toolName);
-	if (normalized === "web_search_public_legal_sources") return "I couldn’t complete one current-source check. I’m assessing another reliable legal source before continuing…";
+	if (normalized === "web_search_public_legal_sources" || normalized === "web_page_read") return "I couldn’t complete one current-source check. I’m assessing another reliable legal source before continuing…";
 	if (["rag_chat_research", "legal_source_retrieve_details"].includes(normalized)) return "I couldn’t complete one legal-source check. I’m assessing the available authorities before deciding the next step…";
 	if (["review_prepare_document_set", "review_record_checkpoint_outcome", "review_finalize_document"].includes(normalized)) return "I couldn’t complete one review-processing step as expected. I’m checking the source material before continuing…";
 	if (["workbench_publish_artifact", "librechat_prepare_document_preview"].includes(normalized)) return "I couldn’t complete one file-preparation step as expected. I’m checking a safe alternative before continuing…";
@@ -352,7 +353,7 @@ function livenessThought(phase, milestone) {
 	const subject = phase.includes("document") ? "requested document" :
 		phase.includes("review") ? "legal review" :
 		phase.includes("translation") ? "translation" :
-		phase.includes("source") || phase === "rag_chat_research" || phase === "web_search_public_legal_sources" ? "legal-source check" :
+		phase.includes("source") || phase === "rag_chat_research" || phase === "web_search_public_legal_sources" || phase === "web_page_read" ? "legal-source check" :
 		"requested legal work";
 	if (milestone === 20_000) return `The ${subject} is still being prepared…`;
 	if (milestone === 60_000) return `The current ${subject} step is taking longer than usual; I’m continuing the required checks…`;
