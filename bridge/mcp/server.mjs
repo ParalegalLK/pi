@@ -5,8 +5,9 @@ import { pathToFileURL } from "node:url";
 import { currentChat } from "../core/chat-scope.mjs";
 import { agent, agentFolder } from "../core/environment.mjs";
 
-// The tools of the agent this server runs (AGENT in .env).
-const { tools, handlers } = await import(pathToFileURL(path.join(agentFolder, "tools", "index.mjs")).href);
+// The tools of the agent this server runs (AGENT in .env). An agent whose results have another form than the one
+// below brings its own toolResult(name, output).
+const { tools, handlers, toolResult = standardResult } = await import(pathToFileURL(path.join(agentFolder, "tools", "index.mjs")).href);
 
 export const mcpTools = tools;
 
@@ -47,6 +48,10 @@ export function compactToolResult(toolName, output) {
 	};
 }
 
+function standardResult(name, output) {
+	return { content: [{ type: "text", text: JSON.stringify(compactToolResult(name, output), null, 2) }], structuredContent: output };
+}
+
 function progressReporter(token, onProgress) {
 	let progress = 0;
 	return (message) => {
@@ -73,7 +78,7 @@ export async function dispatchMcpRequest(message, { onProgress = () => {} } = {}
 			currentChat(); // A tool call with no chat is refused, so tools can rely on having one.
 			const toolProgress = progressReporter(message.params?._meta?.progressToken, onProgress);
 			const output = await handler(message.params?.arguments || {}, { onProgress: toolProgress });
-			return response({ content: [{ type: "text", text: JSON.stringify(compactToolResult(message.params?.name, output), null, 2) }], structuredContent: output });
+			return response(toolResult(message.params.name, output));
 		}
 		catch (caught) { return response({ content: [{ type: "text", text: caught instanceof Error ? caught.message : String(caught) }], isError: true }); }
 	}

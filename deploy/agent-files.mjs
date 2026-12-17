@@ -8,7 +8,7 @@
 //   <out>/software  the extra packages of the Pi and bridge images, which deploy/agent-software.sh installs
 //
 //   AGENT=<agent> node deploy/agent-files.mjs <out>
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { agent, agentFolder, settingName } from "../bridge/core/environment.mjs";
 
@@ -37,7 +37,7 @@ copy(".", `bridge/agents/${name}`);
 copy("profile.mjs", `runner/agents/${name}/profile.mjs`);
 // Made here first, so the image keeps normal rights on this folder and not those of the builder's checkout.
 mkdirSync(path.join(out, "pi", ".agents", "skills"), { recursive: true });
-copy("skills", "pi/.agents/skills");
+if (existsSync(path.join(agentFolder, "skills"))) copy("skills", "pi/.agents/skills");
 for (const file of agent.extensions) copy(`extensions/${plain(file)}`, `pi/agents/${name}/extensions/${file}`);
 for (const file of agent.extensionFiles) copy(file.split("/").map(plain).join("/"), `pi/agents/${name}/${file}`);
 // Pi starts this launcher for the agent's tools. In the Pi sandbox it only passes the calls on to the bridge.
