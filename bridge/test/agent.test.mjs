@@ -58,12 +58,74 @@ test("each image gets only its own part of the agent's folder", NEEDS_DEPLOY, as
 	assert.equal(result.status, 0, result.stderr);
 	const list = async (folder) => (await readdir(path.join(out, folder), { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => path.relative(path.join(out, folder), path.join(entry.parentPath, entry.name))).sort();
 	assert.deepEqual(await list("runner"), [`agents/${name}/profile.mjs`]);
-	assert.equal((await list("bridge")).length, (await readdir(agentFolder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).length);
+	assert.equal((await list("bridge")).filter((file) => file !== ".pi/mcp.json").length, (await readdir(agentFolder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).length);
 	const pi = await list("pi");
-	assert.deepEqual(pi.filter((file) => !file.startsWith(".agents/skills/")), [...agent.extensions.map((file) => `agents/${name}/extensions/${file}`), "deploy/agent-settings.sh"].sort());
+	assert.deepEqual(pi.filter((file) => !file.startsWith(".agents/skills/")), [...agent.extensions.map((file) => `agents/${name}/extensions/${file}`), ...agent.extensionFiles.map((file) => `agents/${name}/${file}`), ".pi/mcp.json", "deploy/agent-settings.sh"].sort());
 
 	const settings = spawnSync("bash", ["-c", `source "$1"; printf '%s\\n' "$AGENT_NETWORK" "$AGENT_WORKSPACE_SETTING" "\${AGENT_EXTENSIONS[@]}"`, "-", path.join(out, "pi", "deploy", "agent-settings.sh")], { encoding: "utf8" });
 	assert.deepEqual(settings.stdout.trim().split("\n"), [agent.sandbox.network, settingName("JUNIOR_SILVA_WORKSPACE_ROOT"), ...agent.extensions.map((file) => `/app/agents/${name}/extensions/${file}`)]);
+});
+
+test("the native CLI and Junior Silva's images name the tool server the same way", { skip: NEEDS_DEPLOY.skip || (path.basename(agentFolder) === "junior-silva" ? false : "only for Junior Silva") }, async (t) => {
+	const out = await agentsFolder(t, []);
+	spawnSync(process.execPath, [agentFiles, out], { timeout: 20_000 });
+	// The bridge image's own .pi/mcp.json is the built one, so compare with the profile as well.
+	for (const image of ["pi", "bridge"]) {
+		const { mcpServers } = JSON.parse(await readFile(path.join(out, image, ".pi", "mcp.json"), "utf8"));
+		assert.deepEqual(mcpServers, JSON.parse(await readFile(path.join(projectRoot, ".pi", "mcp.json"), "utf8")).mcpServers);
+		assert.deepEqual(Object.keys(mcpServers), [agent.toolServer.name]);
+	}
+});
+
+// Another agent in a copy of the project with only what the build step "agent" has.
+async function buildOther(t, changes) {
+	const root = await agentsFolder(t, []);
+	const folder = path.join(root, "agents", "other-agent");
+	for (const file of ["bridge/core/agent.mjs", "bridge/core/environment.mjs", "deploy/agent-files.mjs"]) await cp(path.join(projectRoot, file), path.join(root, file), { recursive: true });
+	for (const file of ["extensions/own.ts", "extensions/dev.ts", "core/helper.mjs", "core/secret-tool.mjs", "skills/own-skill/SKILL.md"]) {
+		await mkdir(path.dirname(path.join(folder, file)), { recursive: true });
+		await writeFile(path.join(folder, file), file);
+	}
+	const none = { apt: [], pip: [], pipRemove: [] };
+	const profile = { ...agent, extensions: ["own.ts"], extensionFiles: [], skills: [], builtInExtensions: [], software: { pi: none, bridge: none }, toolServer: { name: "other-legal", description: "Other tools." }, ...changes };
+	await writeFile(path.join(folder, "profile.mjs"), `export default ${JSON.stringify(profile)};\n`);
+	const out = path.join(root, "out");
+	const result = spawnSync(process.execPath, [path.join(root, "deploy", "agent-files.mjs"), out], { env: { ...process.env, AGENT: "other-agent" }, encoding: "utf8", timeout: 20_000 });
+	return { result, read: (file) => readFile(path.join(out, file), "utf8"), has: (file) => existsSync(path.join(out, file)), out };
+}
+
+test("an agent can have its own tool server name, skills in an order, extension files and software", NEEDS_DEPLOY, async (t) => {
+	const built = await buildOther(t, {
+		extensionFiles: ["core/helper.mjs"],
+		skills: ["own-skill", "pdf"],
+		builtInExtensions: ["mcp"],
+		software: { pi: { apt: ["fonts-noto-core"], pip: ["PyMuPDF==1.26.6"], pipRemove: [] }, bridge: { apt: [], pip: ["markitdown[pptx]==0.1.3", "python-docx==1.2.0"], pipRemove: ["bayoo-docx"] } },
+	});
+	assert.equal(built.result.status, 0, built.result.stderr);
+	assert.deepEqual(Object.keys(JSON.parse(await built.read("pi/.pi/mcp.json")).mcpServers), ["other-legal"]);
+	assert.equal(await built.read("pi/agents/other-agent/core/helper.mjs"), "core/helper.mjs");
+	assert.equal(built.has("pi/agents/other-agent/core/secret-tool.mjs"), false, "only the files it names go to Pi");
+	assert.equal(built.has("bridge/agents/other-agent/core/secret-tool.mjs"), true);
+	const lists = spawnSync("bash", ["-c", `source "$1"; printf '%s\n' "\${AGENT_SKILLS[@]}" -- "\${AGENT_BUILT_IN_EXTENSIONS[@]}"`, "-", path.join(built.out, "pi", "deploy", "agent-settings.sh")], { encoding: "utf8" });
+	assert.deepEqual(lists.stdout.trim().split("\n"), ["/app/.agents/skills/own-skill/SKILL.md", "/app/.agents/skills/pdf/SKILL.md", "--", "mcp"]);
+	assert.equal(await built.read("software/pi/apt.txt"), "fonts-noto-core\n");
+	assert.equal(await built.read("software/pi/pip.txt"), "PyMuPDF==1.26.6\n");
+	assert.equal(await built.read("software/bridge/pip.txt"), "markitdown[pptx]==0.1.3\npython-docx==1.2.0\n");
+	assert.equal(await built.read("software/bridge/pip-remove.txt"), "bayoo-docx\n");
+	assert.equal(await built.read("software/bridge/apt.txt"), "", "an empty list installs nothing");
+});
+
+test("a profile can't slip a command or an unpinned package into the images", NEEDS_DEPLOY, async (t) => {
+	const none = { apt: [], pip: [], pipRemove: [] };
+	const software = (list) => ({ software: { pi: { ...none, ...list }, bridge: none } });
+	for (const changes of [
+		software({ apt: ["curl; rm -rf /"] }), software({ apt: ["--allow-unauthenticated"] }), software({ pip: ["PyMuPDF"] }), software({ pip: ["x==1 --index-url=http://evil.example"] }), software({ pip: ["git+https://evil.example/x"] }), software({ pipRemove: ["a b"] }),
+		{ skills: ["$(id)"] }, { builtInExtensions: ["mcp;id"] }, { extensionFiles: ["core/helper.mjs; id"] }, { extensionFiles: ["../../bridge/core/environment.mjs"] }, { toolServer: { name: "a b", description: "" } },
+	]) {
+		const { result } = await buildOther(t, changes);
+		assert.equal(result.status, 1, JSON.stringify(changes));
+		assert.match(result.stderr, /The profile of other-agent has/);
+	}
 });
 
 test("the images can't be built for a missing or unknown agent", NEEDS_DEPLOY, async (t) => {

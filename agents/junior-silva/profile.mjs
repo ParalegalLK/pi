@@ -34,8 +34,13 @@ export default {
 	},
 	// The type in an error answer to LibreChat.
 	errorType: "junior_silva_error",
-	// How the tool server introduces itself to Pi. Its tools are in tools/index.mjs.
+	// The tool server. Its tools are in tools/index.mjs.
 	toolServer: {
+		// Its name in Pi's settings (.pi/mcp.json in the images). The AI sees it in every tool's name, such as
+		// mcp__junior_silva_legal__web_page_read, and older chats hold those names, so it must not change.
+		name: "junior-silva-legal",
+		description: "Independent tools for Sri Lankan legal research, source-anchored native document review, native drafting, and English/Sinhala/Tamil translation.",
+		// How it introduces itself to Pi.
 		info: { name: "junior-silva-legal-services", version: "2.1.0" },
 		instructions: "Independent specialist tools for Sri Lankan legal research, source-anchored native document review, native legal drafting, translation, and legal artifacts. Select tools from their capability descriptions; no fixed workflow is imposed.",
 	},
@@ -47,6 +52,19 @@ export default {
 		"legal-research-citation-delivery.ts",
 		"librechat-preview-delivery.ts",
 	],
+	// Plain files of this folder that the extensions import. They go into the Pi sandbox image too.
+	extensionFiles: [],
+	// The skills Pi offers the AI, in this order, and no others. Left empty, Pi finds every skill in the image by
+	// itself: the shared ones, and the ones in skills/.
+	skills: [],
+	// Pi's own built-in extensions, by name, and no others. Left empty, Pi uses its usual ones.
+	builtInExtensions: [],
+	// Software only this agent needs, on top of what is in every image (Dockerfile): Debian packages, and Python
+	// packages with their versions. pipRemove takes shared Python packages out first.
+	software: {
+		pi: { apt: [], pip: [], pipRemove: [] },
+		bridge: { apt: [], pip: [], pipRemove: [] },
+	},
 	// One more for the native CLI on a developer's machine.
 	cliExtensions: ["junior-silva-local-trace.ts"],
 	// The scope extension's own answers carry this type, and reach the user in place of the AI's.

@@ -96,11 +96,15 @@ COPY --from=build /app/packages/coding-agent/schemas ./packages/coding-agent/sch
 COPY deploy/pi-libs/check-pi-packages.mjs /tmp/check-pi-packages.mjs
 # Also removes npm's own logs from the steps above. They hold no secrets, but don't belong in the image.
 RUN node /tmp/check-pi-packages.mjs && rm -rf /tmp/check-pi-packages.mjs /root/.npm
+# The software only this agent needs. It's before the agent's other files, so a changed skill doesn't install
+# it again.
+COPY deploy/agent-software.sh /tmp/agent-software.sh
+COPY --from=agent /out/software/pi/ /tmp/software/
+RUN bash /tmp/agent-software.sh /tmp/software && rm -rf /tmp/software /tmp/agent-software.sh
 # The 2 bridge files the agent's extensions import. Both only work on text, and import nothing themselves.
 COPY bridge/core/legal-scope.mjs bridge/core/legal-research.mjs ./bridge/core/
 # Pi's tool helper only forwards tool calls to the bridge, and holds no tool code. It goes where
-# .pi/mcp.json already looks.
-COPY .pi/mcp.json ./.pi/mcp.json
+# .pi/mcp.json looks, which comes with the agent's files below.
 COPY bridge/mcp/sandbox-launcher.mjs ./bridge/mcp/launcher.mjs
 COPY .agents/skills ./.agents/skills
 # The start-up script checks the runner's settings, fills Pi's settings folder (/run/pi-agent, in
@@ -135,6 +139,9 @@ CMD ["node", "bridge/runner/server.mjs"]
 
 # Stage 4: the bridge image. Keep it last: `docker compose build` builds the last stage.
 FROM build AS bridge
+COPY deploy/agent-software.sh /tmp/agent-software.sh
+COPY --from=agent /out/software/bridge/ /tmp/software/
+RUN bash /tmp/agent-software.sh /tmp/software && rm -rf /tmp/software /tmp/agent-software.sh
 COPY bridge/package.json bridge/package-lock.json ./bridge/
 RUN npm --prefix bridge ci --omit=dev --ignore-scripts
 

@@ -25,7 +25,19 @@ refuse() {
 source /app/deploy/agent-settings.sh
 # The extensions hold the agent's instructions and its scope guard, so Pi never starts without them.
 ((${#AGENT_EXTENSIONS[@]} > 0)) || refuse "the agent's settings name no extensions"
+skill_arguments=()
+if ((${#AGENT_SKILLS[@]} > 0)); then
+	skill_arguments=(--no-context-files --no-skills)
+	for skill in "${AGENT_SKILLS[@]}"; do
+		[[ -r "$skill" ]] || refuse "the skill $skill is missing from the image"
+		skill_arguments+=(--skill "$skill")
+	done
+fi
 extension_arguments=()
+if ((${#AGENT_BUILT_IN_EXTENSIONS[@]} > 0)); then
+	extension_arguments=(--no-extensions)
+	for extension in "${AGENT_BUILT_IN_EXTENSIONS[@]}"; do extension_arguments+=(--extension "builtin:$extension"); done
+fi
 for extension in "${AGENT_EXTENSIONS[@]}"; do
 	[[ -r "$extension" ]] || refuse "the extension ${extension##*/} is missing from the image"
 	extension_arguments+=(--extension "$extension")
@@ -83,4 +95,4 @@ export PI_CODING_AGENT_SESSION_DIR="$JS_CHAT_ROOT/sessions"
 export "$AGENT_WORKSPACE_SETTING=$request"
 
 # The runner adds the rest: --mode json --approve --session-id ... --provider ... --model ...
-exec node "$PI_CLI" "${extension_arguments[@]}" "$@"
+exec node "$PI_CLI" "${skill_arguments[@]}" "${extension_arguments[@]}" "$@"
