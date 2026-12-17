@@ -46,7 +46,7 @@ Run the focused tests for the feature changed in the current work first. Do not 
 
 ## Isolation check
 
-`scripts/js-isolation-check.sh --yes` attacks the walls of the running stack as a test user B, against a test user A's data. It prints PASS, FAIL or LATER for each row of the isolation table in `task/tracker.md` (section 5), and its exit code is the number of failures. Its pieces are in `bridge/test/isolation/`.
+`scripts/js-isolation-check.sh --yes` attacks the walls of the running stack as a test user B, against a test user A's data. It prints PASS, FAIL or LATER for each row of the isolation table in `task/tracker.md` (section 5), and its exit code is the number of failures. Its pieces are in `bridge/test/isolation/`. It works for every agent: it asks the running stack which one it is (`AGENT`), and uses that agent's names, ports and network.
 
 - Run it only when nobody is using the stack. It takes about 10 minutes, switches the bridge to a stand-in model with a test key, and stops the runner briefly. It puts everything back when it ends; if it can't, run `docker compose up -d`.
 - It needs the stack started with `docker compose up -d`, a bridge image built from the current code (`docker compose build`), `.env`, and `docker`, `python3`, `curl` and `ss` on the machine. It uses no real model and never prints a secret value.

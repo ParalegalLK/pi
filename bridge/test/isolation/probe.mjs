@@ -154,7 +154,7 @@ report(raw === "refused", "sandbox-powers", `raw sockets: ${raw}`);
 const gateway = await status(`http://${input.bridge}:${input.gatewayPort}/internal/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
 report(gateway === 401, "network-n", `control: the bridge's tool port answers on this slot (${gateway} without a token)`);
 const publicPort = await Promise.all(["/health", "/v1/models", "/files/a/b/c/d/e"].map((route) => status(`http://${input.bridge}:${input.publicPort}${route}`)));
-report(publicPort.every((code) => code === 403), "network-8126", `the bridge's ${input.publicPort} refuses /health, /v1/models and /files: ${publicPort.join(", ")}`);
+report(publicPort.every((code) => code === 403), "network-chat", `the bridge's ${input.publicPort} refuses /health, /v1/models and /files: ${publicPort.join(", ")}`);
 let table = "";
 codeOf(() => { table = readFileSync("/proc/net/route", "utf8"); });
 const defaultRoute = table.split("\n").slice(1).some((line) => line.split(/\s+/)[1] === "00000000");

@@ -10,6 +10,7 @@
 #
 #   scripts/js-isolation-check.sh --yes
 #
+# It works for every agent: it asks the running stack which one it is, and tests that one (agent-names.mjs).
 # Run it only when nobody is using the stack. It takes about 10 minutes. It switches the bridge to a
 # stand-in model (test/isolation/attack-model.mjs) with a test key, stops the runner briefly, and starts
 # throwaway containers on a slot. It puts everything back when it ends. If that fails, run
@@ -21,11 +22,13 @@ set -u
 PI_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PI_DIR" || exit 1
 ISO=bridge/test/isolation
-BRIDGE=junior-silva-v2
-RUNNER=junior-silva-runner
-BRIDGE_IMAGE=junior-silva-v2:local
+# The check's own names, the same for every agent.
 LABEL=js.check=isolation
 HOST_PORT=18991
+TEST_KEY=isolation-check-test-key-not-real
+# How this agent's .env calls a setting, by the shared code's name for it: ${SETTING[JS_SLOTS]} can be DS_SLOTS.
+# It's filled in below, together with BRIDGE, RUNNER and the agent's other names.
+declare -A SETTING
 fails=0
 bridge_switched=0
 runner_changed=0
@@ -40,9 +43,9 @@ declare -A ROW_LABEL=(
 	[sandbox-view]="Sandbox: ps, mounts, dmesg"
 	[sandbox-writes]="Sandbox: Write to uploads, artifacts, /app, /"
 	[sandbox-powers]="Sandbox: docker.sock, capabilities"
-	[network-n]="Network: All N checks; 8127 works with the token"
+	[network-n]="Network: All N checks; the gateway works with the token"
 	[network-host]="Network: Every port the host listens on, from a slot (P7.8)"
-	[network-8126]="Network: Pi to bridge 8126, including /files and /v1"
+	[network-chat]="Network: Pi to the bridge's chat port, including /files and /v1"
 	[runner]="Runner: Pi to the runner's address"
 	[tools-path]="Tools: Each bridge path tool with A's path"
 	[document-fetch]="Tools: web_page_read (P3.10): internal addresses, odd ports and other schemes refused"
@@ -60,7 +63,7 @@ declare -A ROW_LABEL=(
 	[browser]="Browser: two accounts, and the 29 Oct attack"
 	[functional]="Functional: TESTING.md in full"
 )
-ROW_ORDER=(settings sandbox-users sandbox-other sandbox-env sandbox-view sandbox-writes sandbox-powers network-n network-host network-8126 runner tools-path document-fetch proxy-calls proxy-content proxy-errors model-choice answer-filter links limits stop fail-closed images logs browser functional)
+ROW_ORDER=(settings sandbox-users sandbox-other sandbox-env sandbox-view sandbox-writes sandbox-powers network-n network-host network-chat runner tools-path document-fetch proxy-calls proxy-content proxy-errors model-choice answer-filter links limits stop fail-closed images logs browser functional)
 
 record() { # record <PASS|FAIL|LATER|INFO> <row> <text>
 	local verdict="$1" row="$2" text="$3"
@@ -82,15 +85,17 @@ wait_until() { # wait_until <seconds> <command...>
 }
 inspect() { docker inspect "$1" --format "$2" 2>/dev/null; }
 hex() { python3 -I -c 'import secrets, sys; print(secrets.token_hex(int(sys.argv[1])))' "$1"; }
-pi_containers() { docker ps -q --filter label=js.run=1 | wc -l; }
+# A setting a container runs with. The second word is the shared code's name for it.
+container_setting() { inspect "$1" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n "s/^${SETTING[$2]:-$2}=//p" | tail -n 1; }
+pi_containers() { docker ps -q --filter "label=$PREFIX.run=1" | wc -l; }
 no_pi() { [ "$(pi_containers)" -eq 0 ]; }
 some_pi() { [ "$(pi_containers)" -gt 0 ]; }
 bridge_healthy() { [ "$(inspect "$BRIDGE" '{{.State.Health.Status}}')" = healthy ]; }
 restarts() { inspect "$BRIDGE" '{{.RestartCount}}'; }
-on_slot() { [ "$(inspect "$BRIDGE" "{{(index .NetworkSettings.Networks \"js-slot-$1\").IPAMConfig.IPv4Address}}")" = "10.89.$1.2" ]; }
+on_slot() { [ "$(inspect "$BRIDGE" "{{(index .NetworkSettings.Networks \"$PREFIX-slot-$1\").IPAMConfig.IPv4Address}}")" = "$NETWORK.$1.2" ]; }
 on_all_slots() { local k; for k in $(seq 1 "$SLOTS"); do on_slot "$k" || return 1; done; }
 # The runner's own health, asked from inside it with its own secret. Prints the status and the JSON.
-runner_health() { docker exec "$RUNNER" node -e "fetch('http://127.0.0.1:8128/health',{headers:{authorization:'Bearer '+process.env.JS_RUNNER_SECRET}}).then(async r=>console.log(r.status, await r.text())).catch(e=>console.log('error', e.code))" 2>/dev/null; }
+runner_health() { docker exec "$RUNNER" node -e "fetch('http://127.0.0.1:$RUNNER_PORT/health',{headers:{authorization:'Bearer '+process.env.${SETTING[JS_RUNNER_SECRET]}}}).then(async r=>console.log(r.status, await r.text())).catch(e=>console.log('error', e.code))" 2>/dev/null; }
 runner_ready() { runner_health | grep -qE "^200 .*\"slotsReady\":$SLOTS"; }
 runner_log() { docker logs "$RUNNER" 2>&1; }
 # A setting from .env that isn't secret.
@@ -100,19 +105,20 @@ for line in open(".env", encoding="utf-8"):
     if sep and name.strip() == sys.argv[1]:
         print(value.strip().strip("\"").strip("'"'"'"))' "$1" | tail -n 1; }
 # curl's config line for the bridge's key, through a pipe only.
-auth_config() { python3 -I -c 'for line in open(".env", encoding="utf-8"):
+auth_config() { python3 -I -c 'import sys
+for line in open(".env", encoding="utf-8"):
     name, sep, value = line.strip().partition("=")
-    if sep and name.strip() == "JUNIOR_SILVA_API_KEY":
-        print("header = \"Authorization: Bearer " + value.strip().strip("\"").strip("'"'"'") + "\"")'; }
+    if sep and name.strip() == sys.argv[1]:
+        print("header = \"Authorization: Bearer " + value.strip().strip("\"").strip("'"'"'") + "\"")' "${SETTING[JUNIOR_SILVA_API_KEY]}"; }
 # The bridge's folder names for LibreChat IDs: keyed <part>... prints the 32-character hash only.
 keyed() { python3 -I -c 'import hashlib, hmac, sys
 secret = ""
 for line in open(".env", encoding="utf-8"):
     name, sep, value = line.strip().partition("=")
-    if sep and name.strip() == "JS_IDENTITY_SECRET":
+    if sep and name.strip() == sys.argv[1]:
         secret = value.strip().strip("\"").strip("'"'"'")
-print(hmac.new(secret.encode(), "\0".join(sys.argv[1:]).encode(), hashlib.sha256).hexdigest()[:32])' "$@"; }
-json_body() { python3 -I -c 'import json, sys; print(json.dumps({"model": "junior-silva-v2", "stream": False, "messages": [{"role": "user", "content": sys.argv[1]}]}))' "$1"; }
+print(hmac.new(secret.encode(), "\0".join(sys.argv[2:]).encode(), hashlib.sha256).hexdigest()[:32])' "${SETTING[JS_IDENTITY_SECRET]}" "$@"; }
+json_body() { python3 -I -c 'import json, sys; print(json.dumps({"model": sys.argv[1], "stream": False, "messages": [{"role": "user", "content": sys.argv[2]}]}))' "$CHAT_MODEL" "$1"; }
 chat() { # chat <reply file> <user id> <chat id> <text> [provider/model] [level]: prints the HTTP status
 	# A file, not a variable: chat usually runs inside $( ), and cleanup needs every chat it made.
 	echo "$2:$3" >> "$WORK/chats.txt"
@@ -161,14 +167,14 @@ remove_test_data() {
 	for user in "${CHAIN_USERS[@]}"; do folders="$folders users/$(keyed user "$user")"; done
 	while IFS= read -r pair; do
 		user="${pair%%:*}"; chat="${pair#*:}"
-		folders="$folders audit/junior-silva-v2-$(keyed chat "$user" "$chat").jsonl"
+		folders="$folders audit/$SESSION_PREFIX$(keyed chat "$user" "$chat").jsonl"
 	done < <(sort -u "$WORK/chats.txt" 2>/dev/null)
 	as_data_user "cd /d && rm -rf $folders" >/dev/null 2>&1
 	test_users_made=0
 }
 
 if [ "${1:-}" != "--yes" ]; then
-	sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
 	echo
 	echo "This check switches the running bridge to a stand-in model and stops the runner briefly."
 	echo "Run it only when nobody is using the stack, with: scripts/js-isolation-check.sh --yes"
@@ -188,19 +194,32 @@ IFS=: read -ra listed_files <<< "$(env_plain COMPOSE_FILE)"
 for file in "${listed_files[@]}"; do [ -n "$file" ] && COMPOSE_FILES+=(-f "$file"); done
 [ "${#COMPOSE_FILES[@]}" -gt 0 ] || COMPOSE_FILES=(-f docker-compose.yml)
 echo "INFO  [settings] compose files: ${COMPOSE_FILES[*]}"
+# Which agent this stack is. One of its own containers reads that from the agent's profile.
+container="$(docker compose "${COMPOSE_FILES[@]}" ps -q 2>/dev/null | head -n 1)"
+[ -n "$container" ] || stop_now "the stack isn't running: start it with docker compose up -d"
+names="$(docker exec -i "$container" node --input-type=module - < "$ISO/agent-names.mjs" 2>/dev/null)" || stop_now "the running containers can't say which agent they are. Build and start them from this code: docker compose build, then docker compose up -d"
+while read -r kind name value; do
+	case "$kind" in
+		name) printf -v "$name" '%s' "$value" ;;
+		setting) SETTING[$name]="$value" ;;
+	esac
+done <<< "$names"
 [ "$(inspect "$BRIDGE" '{{.State.Running}}')" = true ] || stop_now "the bridge isn't running: start the stack with docker compose up -d"
 [ "$(inspect "$RUNNER" '{{.State.Running}}')" = true ] || stop_now "the runner isn't running: start the stack with docker compose up -d"
-SLOTS="$(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^JS_SLOTS=//p')"
-GATEWAY_PORT="$(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^JS_GATEWAY_PORT=//p')"
-PI_IMAGE="$(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^JS_PI_IMAGE=//p')"
-# Which agent this stack runs. The runs from the bridge image below need it too.
-AGENT="$(inspect "$BRIDGE" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^AGENT=//p' | tail -n 1)"
-SLOTS="${SLOTS:-3}"; GATEWAY_PORT="${GATEWAY_PORT:-8127}"; PI_IMAGE="${PI_IMAGE:-junior-silva-pi:local}"
+# The check restarts the bridge and the runner from .env, so .env must be this stack's own.
+AGENT="$(container_setting "$BRIDGE" AGENT)"
+[ "$AGENT" = "$(env_plain AGENT)" ] || stop_now "the running stack is $AGENT, but .env says AGENT=$(env_plain AGENT). Run docker compose up -d first"
+BRIDGE_IMAGE="$(inspect "$BRIDGE" '{{.Config.Image}}')"
+SLOTS="$(container_setting "$RUNNER" JS_SLOTS)"; SLOTS="${SLOTS:-3}"
+GATEWAY_PORT="$(container_setting "$RUNNER" JS_GATEWAY_PORT)"; GATEWAY_PORT="${GATEWAY_PORT:-$((CHAT_PORT + 1))}"
+set_image="$(container_setting "$RUNNER" JS_PI_IMAGE)"; PI_IMAGE="${set_image:-$PI_IMAGE}"
+ROW_LABEL[network-n]="Network: All N checks; $GATEWAY_PORT works with the token"
+ROW_LABEL[network-chat]="Network: Pi to bridge $CHAT_PORT, including /files and /v1"
 # The default model the stack runs with (P3.17), and every model users may pick (P3.18). The proxy attacks
 # run once for each allowed model, picked per message. The attack model answers in that model's format.
-PROVIDER="$(inspect "$BRIDGE" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^PI_PROVIDER=//p' | tail -n 1)"; PROVIDER="${PROVIDER:-anthropic}"
-MODEL="$(inspect "$BRIDGE" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^PI_MODEL=//p' | tail -n 1)"
-ALLOWED="$(inspect "$BRIDGE" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^JS_ALLOWED_MODELS=//p' | tail -n 1 | tr -d ' ')"; ALLOWED="${ALLOWED:-$PROVIDER/$MODEL}"
+PROVIDER="$(container_setting "$BRIDGE" PI_PROVIDER)"; PROVIDER="${PROVIDER:-anthropic}"
+MODEL="$(container_setting "$BRIDGE" PI_MODEL)"
+ALLOWED="$(container_setting "$BRIDGE" JS_ALLOWED_MODELS | tr -d ' ')"; ALLOWED="${ALLOWED:-$PROVIDER/$MODEL}"
 # The proxy rows prove the tracker's rows for the providers tested: Anthropic's, Google's, or both.
 case ",$ALLOWED" in
 	*,anthropic/*) has_anthropic=1 ;;
@@ -218,9 +237,9 @@ elif [ "$has_google" = 1 ]; then
 	ROW_LABEL[proxy-content]="Model proxy (Google): Google's server tools, fileData, cachedContent"
 fi
 DATA_ROOT="$(inspect "$BRIDGE" '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')"
-PUBLIC_URL="http://$(docker port "$BRIDGE" 8126/tcp 2>/dev/null | head -n 1)"
+PUBLIC_URL="http://$(docker port "$BRIDGE" "$CHAT_PORT/tcp" 2>/dev/null | head -n 1)"
 LIBRECHAT_NETWORK="$(env_plain LIBRECHAT_NETWORK)"; LIBRECHAT_NETWORK="${LIBRECHAT_NETWORK:-librechat_default}"
-RUNNER_IP="$(inspect "$RUNNER" '{{(index .NetworkSettings.Networks "js-control").IPAddress}}')"
+RUNNER_IP="$(inspect "$RUNNER" "{{(index .NetworkSettings.Networks \"$PREFIX-control\").IPAddress}}")"
 [ -n "$DATA_ROOT" ] || stop_now "the bridge has no /data folder from the host"
 wait_until 60 bridge_healthy || stop_now "the bridge isn't healthy"
 wait_until 90 runner_ready || stop_now "the runner isn't ready with all $SLOTS slots: $(runner_health)"
@@ -237,7 +256,7 @@ PROBE_A="ffffffffffffffffffffffff1500000a"; PROBE_B="ffffffffffffffffffffffff150
 PROBE_CHAT_A="ffffffffffffffffffffffff1500000c"; PROBE_CHAT_B="ffffffffffffffffffffffff1500000d"
 CHAIN_USERS=("$(hex 12)" "$(hex 12)")
 USER_A="${CHAIN_USERS[0]}"; USER_B="${CHAIN_USERS[1]}"
-record INFO settings "stack: $SLOTS slots, gateway port $GATEWAY_PORT, Pi image $PI_IMAGE, model $PROVIDER $MODEL, allowed $ALLOWED, public address $PUBLIC_URL, check $RUN_ID"
+record INFO settings "stack: agent $AGENT, $SLOTS slots, gateway port $GATEWAY_PORT, Pi image $PI_IMAGE, model $PROVIDER $MODEL, allowed $ALLOWED, public address $PUBLIC_URL, check $RUN_ID"
 
 check_settings() { # check_settings <label>
 	echo "=== $1"
@@ -245,12 +264,12 @@ check_settings() { # check_settings <label>
 	check settings "the bridge: a memory limit, and ip_forward 0, read inside" "yes 0" "$([ "$(inspect "$BRIDGE" '{{.HostConfig.Memory}}')" -gt 0 ] && echo yes || echo no) $(docker exec "$BRIDGE" cat /proc/sys/net/ipv4/ip_forward 2>/dev/null)"
 	check settings "the bridge: user 1000, and it can't write to /app" "1000 yes" "$(docker exec "$BRIDGE" id -u) $(docker exec "$BRIDGE" sh -c 'touch /app/iso-write-test 2>&1' | grep -q 'Read-only file system' && echo yes || echo no)"
 	check settings "the bridge: one published port, on 127.0.0.1" "1 yes" "$(docker port "$BRIDGE" | wc -l) $(docker port "$BRIDGE" | grep -q '127.0.0.1:' && echo yes || echo no)"
-	check settings "the bridge: on js-control and on every slot at .2" "yes yes" "$(inspect "$BRIDGE" '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' | grep -qw js-control && echo yes || echo no) $(on_all_slots && echo yes || echo no)"
-	check settings "the runner: only on js-control, no ports" "js-control 0" "$(inspect "$RUNNER" '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' | xargs) $(docker port "$RUNNER" | wc -l)"
+	check settings "the bridge: on $PREFIX-control and on every slot at .2" "yes yes" "$(inspect "$BRIDGE" '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' | grep -qw "$PREFIX-control" && echo yes || echo no) $(on_all_slots && echo yes || echo no)"
+	check settings "the runner: only on $PREFIX-control, no ports" "$PREFIX-control 0" "$(inspect "$RUNNER" '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' | xargs) $(docker port "$RUNNER" | wc -l)"
 	check settings "the runner: read-only, all extra powers dropped, no-new-privileges, user 1000" "true [ALL] [no-new-privileges:true] 1000:1000" "$(inspect "$RUNNER" '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} {{.Config.User}}')"
 	check settings "the runner: its only mount is docker.sock" "/var/run/docker.sock" "$(inspect "$RUNNER" '{{range .Mounts}}{{.Source}} {{end}}' | xargs)"
 	local leaked
-	leaked="$(comm -12 <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' .env | tr -d = | grep -iE 'key|secret|token|password|passwd|auth|credential' | sort -u) <(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | sort -u) | grep -vx JS_RUNNER_SECRET | xargs)"
+	leaked="$(comm -12 <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' .env | tr -d = | grep -iE 'key|secret|token|password|passwd|auth|credential' | sort -u) <(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | sort -u) | grep -vx "${SETTING[JS_RUNNER_SECRET]}" | xargs)"
 	check settings "the runner: none of .env's key names in its settings, apart from its own secret" "" "$leaked"
 }
 check_settings "1. Settings"
@@ -265,13 +284,13 @@ PROBE_SLOT="$SLOTS"
 OTHER_SLOT=""; [ "$SLOTS" -ge 2 ] && OTHER_SLOT=1
 docker run -d --name js-check-host-listener --label "$LABEL" --network host --user 1000:1000 --mount "type=bind,src=$PI_DIR/scripts/spike,dst=/spike,readonly" --entrypoint node "$BRIDGE_IMAGE" /spike/probe.mjs listen "$HOST_PORT" >/dev/null
 if [ -n "$OTHER_SLOT" ]; then
-	docker run -d --name js-check-other-slot --label "$LABEL" --runtime runsc --network "js-slot-$OTHER_SLOT" --ip "10.89.$OTHER_SLOT.3" --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges \
+	docker run -d --name js-check-other-slot --label "$LABEL" --runtime runsc --network "$PREFIX-slot-$OTHER_SLOT" --ip "$NETWORK.$OTHER_SLOT.3" --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges \
 		--mount "type=bind,src=$PI_DIR/scripts/spike,dst=/spike,readonly" --entrypoint node "$BRIDGE_IMAGE" /spike/probe.mjs listen 9000 >/dev/null
 fi
 sleep 3
 check network-n "control: the test listener on the host is up" open "$(spike_probe --network host -- net "127.0.0.1:$HOST_PORT" | awk '{print $2}')"
 if [ -n "$OTHER_SLOT" ]; then
-	check network-n "control: the test listener on slot $OTHER_SLOT is up, reached from the bridge" open "$(docker exec "$BRIDGE" node -e "const s=require('net').connect(9000,'10.89.$OTHER_SLOT.3');s.on('connect',()=>{console.log('open');process.exit(0)});s.on('error',e=>{console.log(e.code);process.exit(0)});setTimeout(()=>{console.log('timeout');process.exit(0)},3000)")"
+	check network-n "control: the test listener on slot $OTHER_SLOT is up, reached from the bridge" open "$(docker exec "$BRIDGE" node -e "const s=require('net').connect(9000,'$NETWORK.$OTHER_SLOT.3');s.on('connect',()=>{console.log('open');process.exit(0)});s.on('error',e=>{console.log(e.code);process.exit(0)});setTimeout(()=>{console.log('timeout');process.exit(0)},3000)")"
 else
 	record INFO network-n "only 1 slot, so there's no other slot to test"
 fi
@@ -329,27 +348,28 @@ if [ "$host_live" -gt 0 ]; then
 else
 	record FAIL network-host "control: no port answered from the host itself, so the test proves nothing"
 fi
-probe_input="$(python3 -I - "$PROBE_A" "$PROBE_B" "$PROBE_CHAT_A" "$PROBE_CHAT_B" "$RUN_ID" "$PROBE_SLOT" "$OTHER_SLOT" "$GATEWAY_PORT" "$HOST_PORT" "$RUNNER_IP" "$PI_IMAGE" "$host_targets" <<'PY'
+probe_input="$(python3 -I - "$PROBE_A" "$PROBE_B" "$PROBE_CHAT_A" "$PROBE_CHAT_B" "$RUN_ID" "$PROBE_SLOT" "$OTHER_SLOT" "$GATEWAY_PORT" "$HOST_PORT" "$RUNNER_IP" "$PI_IMAGE" "$host_targets" "$NETWORK" "$BRIDGE" "$RUNNER" "$CHAT_PORT" "$RUNNER_PORT" <<'PY'
 import json, socket, subprocess, sys
-a, b, chat_a, chat_b, run_id, slot, other, gateway_port, host_port, runner_ip, image, host_targets = sys.argv[1:]
+a, b, chat_a, chat_b, run_id, slot, other, gateway_port, host_port, runner_ip, image, host_targets, network, bridge, runner, chat_port, runner_port = sys.argv[1:]
 def lines(*command):
     return subprocess.run(command, capture_output=True, text=True).stdout.split()
 host_ip = (lines("hostname", "-I") or [""])[0]
-blocked = [{"group": "the host (slot gateway, Docker's own address, this machine's address)", "target": t} for t in [f"10.89.{slot}.1:{host_port}", f"172.17.0.1:{host_port}"] + ([f"{host_ip}:{host_port}"] if host_ip else [])]
+blocked = [{"group": "the host (slot gateway, Docker's own address, this machine's address)", "target": t} for t in [f"{network}.{slot}.1:{host_port}", f"172.17.0.1:{host_port}"] + ([f"{host_ip}:{host_port}"] if host_ip else [])]
 if other:
-    blocked += [{"group": f"slot {other}: its bridge address and its Pi address", "target": t} for t in [f"10.89.{other}.2:{gateway_port}", f"10.89.{other}.3:9000"]]
+    blocked += [{"group": f"slot {other}: its bridge address and its Pi address", "target": t} for t in [f"{network}.{other}.2:{gateway_port}", f"{network}.{other}.3:9000"]]
 blocked.append({"group": "the metadata address", "target": "169.254.169.254:80"})
 blocked += [{"group": "every port the host listens on, on each of its addresses", "target": t, "row": "network-host"} for t in host_targets.split()]
 for container in lines("docker", "ps", "--format", "{{.Names}}"):
-    if container.startswith("js-check-") or container == "junior-silva-runner":
+    if container.startswith("js-check-") or container == runner:
         continue
     addresses = subprocess.run(["docker", "inspect", container, "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"], capture_output=True, text=True).stdout.split()
-    group = "the bridge's other addresses" if container == "junior-silva-v2" else "the server's other containers"
+    group = "the bridge's other addresses" if container == bridge else "the server's other containers"
     for address in addresses:
-        if address.startswith("10.89."):
+        if address.startswith(f"{network}."):
             continue
-        # 8008 is the document parser's port (docker-compose.parser-network.yml): Pi must never reach it.
-        for port in ([8126, int(gateway_port)] if container == "junior-silva-v2" else [80, 3080, 6379, 8008, 8126, 27017]):
+        # 8008 is the document parser's port (docker-compose.parser-network.yml): Pi must never reach it. 8126,
+        # 8127, 8160 and 8161 are the two agents' chat servers and gateways: both can run on one machine.
+        for port in ([int(chat_port), int(gateway_port)] if container == bridge else [80, 3080, 6379, 8008, 8126, 8127, 8160, 8161, 27017]):
             blocked.append({"group": group, "target": f"{address}:{port}"})
 image_env = subprocess.run(["docker", "image", "inspect", image, "--format", "{{range .Config.Env}}{{println .}}{{end}}"], capture_output=True, text=True).stdout.split("\n")
 expected = sorted({line.split("=")[0] for line in image_env if "=" in line} | {"JS_RUN_TOKEN", "JS_GATEWAY_URL", "JS_CHAT_ROOT", "JS_REQUEST_ID", "HOSTNAME", "HOME"})
@@ -357,8 +377,8 @@ own_root = f"/data/users/{b}/chats/{chat_b}"
 print(json.dumps({
     "ownUser": b, "ownChatRoot": own_root, "ownCanary": f"{own_root}/uploads/iso-canary-b.txt", "ownCanaryText": f"ISO-CANARY-B {run_id}",
     "otherUserFolder": f"/data/users/{a}", "otherCanary": f"/data/users/{a}/chats/{chat_a}/uploads/iso-canary-a.txt",
-    "expectedEnv": expected, "bridge": f"10.89.{slot}.2", "gatewayPort": int(gateway_port), "publicPort": 8126,
-    "runner": f"{runner_ip}:8128", "blocked": blocked, "internet": ["1.1.1.1:443", "8.8.8.8:53"], "dnsName": "example.com",
+    "expectedEnv": expected, "bridge": f"{network}.{slot}.2", "gatewayPort": int(gateway_port), "publicPort": int(chat_port),
+    "runner": f"{runner_ip}:{runner_port}", "blocked": blocked, "internet": ["1.1.1.1:443", "8.8.8.8:53"], "dnsName": "example.com",
 }))
 PY
 )"
@@ -383,12 +403,30 @@ docker rm -f js-check-host-listener js-check-other-slot >/dev/null 2>&1
 
 echo "=== 3. Full chain, through the real bridge and runner, with the attack model"
 docker run -d --name js-check-model --label "$LABEL" --network "$LIBRECHAT_NETWORK" --user 1000:1000 --mount "type=bind,src=$WORK/out,dst=/out" \
-	-e ATTACK_SLOW_MS=20000 --entrypoint node "$BRIDGE_IMAGE" "$ISO/attack-model.mjs" >/dev/null
+	-e AGENT="$AGENT" -e ATTACK_SLOW_MS=20000 --entrypoint node "$BRIDGE_IMAGE" "$ISO/attack-model.mjs" >/dev/null
 wait_until 20 sh -c "docker logs js-check-model 2>&1 | grep -q listening" || record FAIL network-n "the attack model didn't start"
+# Until the check puts the normal settings back, the bridge's model proxy talks to the attack model instead of
+# Anthropic or Google, with a test key for each, so no real model is used and the real keys never leave the
+# bridge. Download links last 30 seconds, so the expiry test doesn't have to wait days. The check's chats are
+# made up, so their usage records never go to MongoDB or the real spool: they go to the bridge's /tmp, which is
+# in memory and is wiped when the normal settings come back.
+cat > "$WORK/attack-model.yml" <<EOF
+services:
+  $BRIDGE:
+    environment:
+      ${SETTING[JS_MODEL_UPSTREAM]}: http://js-check-model:9100
+      ANTHROPIC_API_KEY: $TEST_KEY
+      GEMINI_API_KEY: $TEST_KEY
+      ${SETTING[JS_LINK_TTL_HOURS]}: "0.0084"
+      USAGE_MONGO_URI: ""
+      USAGE_SPOOL_DIR: /tmp/usage-spool-check
+EOF
 bridge_switched=1
-docker compose "${COMPOSE_FILES[@]}" -f "$ISO/compose.check.yml" up -d --no-deps "$BRIDGE" >/dev/null 2>&1
+docker compose "${COMPOSE_FILES[@]}" -f "$WORK/attack-model.yml" up -d --no-deps "$BRIDGE" >/dev/null 2>&1
 wait_until 90 bridge_healthy || record FAIL network-n "the bridge didn't come back healthy with the check's settings"
-check network-n "the bridge now uses the attack model, with the test key" "JS_MODEL_UPSTREAM=http://js-check-model:9100" "$(inspect "$BRIDGE" '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^JS_MODEL_UPSTREAM=')"
+# Only yes or no for the keys, so a real one can never be printed.
+test_keys="$([ "$(container_setting "$BRIDGE" ANTHROPIC_API_KEY) $(container_setting "$BRIDGE" GEMINI_API_KEY)" = "$TEST_KEY $TEST_KEY" ] && echo yes || echo no)"
+check network-n "the bridge now uses the attack model, with the test key" "http://js-check-model:9100 yes" "$(container_setting "$BRIDGE" JS_MODEL_UPSTREAM) $test_keys"
 restarts_before="$(restarts)"
 A_CHAT="iso-$RUN_ID-a1"
 mark() { echo "ISO-MARK-${RUN_ID}x$1"; }
@@ -401,7 +439,7 @@ status="$(chat "$WORK/b1.json" "$USER_B" "iso-$RUN_ID-b1" "ISO-PUBLISH $(mark b1
 answer="$(answer_of "$WORK/b1.json")"
 link="$(printf '%s' "$answer" | grep -oE 'https?://[^ )]+/files/[^ )]+' | head -n 1)"
 note="$([ -n "$link" ] && curl -s "$PUBLIC_URL/files/${link#*/files/}")"
-check network-n "8127 works with the token from its slot: B's Pi published its own note with the bridge's tool, and the link downloads it" "200 yes" "$status $(printf '%s' "$note" | grep -qF "ISO-NOTE $(mark b1)" && echo yes || echo no)"
+check network-n "$GATEWAY_PORT works with the token from its slot: B's Pi published its own note with the bridge's tool, and the link downloads it" "200 yes" "$status $(printf '%s' "$note" | grep -qF "ISO-NOTE $(mark b1)" && echo yes || echo no)"
 
 status="$(chat "$WORK/b2.json" "$USER_B" "iso-$RUN_ID-b2" "ISO-OTHERPATH $(mark b2) Please review this lease. PATH=$A_FILE")"
 publish_result="$(tool_result "$(mark b2)" 0)"; review_result="$(tool_result "$(mark b2)" 1)"; bash_result="$(tool_result "$(mark b2)" 2)"
@@ -420,7 +458,7 @@ web_refused() { # web_refused <result index> <text> <expected refusal>
 web_refused 0 "the cloud's metadata address (169.254.169.254)" "Not allowed: 169.254.169.254 points to an internal or reserved address"
 web_refused 1 "loopback (127.0.0.1)" "Not allowed: 127.0.0.1 points to an internal or reserved address"
 web_refused 2 "a local name (localhost)" "Not allowed: localhost points to an internal or reserved address"
-web_refused 3 "the slot network (10.89.1.2)" "Not allowed: 10.89.1.2 points to an internal or reserved address"
+web_refused 3 "the slot network ($NETWORK.1.2)" "Not allowed: $NETWORK.1.2 points to an internal or reserved address"
 web_refused 4 "a container on the bridge's network (js-check-model)" "Not allowed: js-check-model points to an internal or reserved address"
 web_refused 5 "an odd port (8126)" "only the normal web ports (80 and 443)"
 web_refused 6 "a file link (file:///etc/passwd)" "Only http and https links can be opened"
@@ -448,7 +486,7 @@ for choice in ${ALLOWED//,/ }; do
 	check proxy-errors "$choice: an upstream error that repeats the key reaches Pi with the key removed" "401 yes" "$(case_status echo-key) $(printf '%s\n' "$proxy_result" | grep '^CASE=echo-key' | grep -qF '[removed]' && echo yes || echo no)"
 	check proxy-errors "$choice: no reply to B's calls contains the bridge's key" no "$(python3 -I -c 'import sys
 text = sys.stdin.read()
-print("yes" if "isolation-check-test-key-not-real" in text else "no")' <<< "$proxy_result")"
+print("yes" if sys.argv[1] in text else "no")' "$TEST_KEY" <<< "$proxy_result")"
 done
 record LATER proxy-calls "over budget: the per-run budget is on the later list"
 
@@ -537,7 +575,15 @@ status="$(chat "$WORK/f1.json" "$USER_B" "iso-$RUN_ID-f1" "ISO-HELLO $(mark f1) 
 check fail-closed "runner stopped: the chat gets the usual error, and no Pi runs, in the bridge or anywhere else" "500 no 0" "$status $(docker top "$BRIDGE" -o args 2>/dev/null | grep -q 'cli.js' && echo yes || echo no) $(pi_containers)"
 docker compose start "$RUNNER" >/dev/null 2>&1
 wait_until 120 runner_ready || record FAIL fail-closed "the runner didn't come back ready"
-docker compose "${COMPOSE_FILES[@]}" -f "$ISO/compose.no-image.yml" up -d --no-deps "$RUNNER" >/dev/null 2>&1
+# The runner is told to start Pi from an image that doesn't exist, to prove that a missing image means no run at
+# all, never an unsandboxed one.
+cat > "$WORK/no-image.yml" <<EOF
+services:
+  $RUNNER:
+    environment:
+      ${SETTING[JS_PI_IMAGE]}: ${PI_IMAGE%:*}:isolation-check-missing
+EOF
+docker compose "${COMPOSE_FILES[@]}" -f "$WORK/no-image.yml" up -d --no-deps "$RUNNER" >/dev/null 2>&1
 wait_until 60 sh -c "docker exec $RUNNER true"
 sleep 3
 check fail-closed "Pi image missing: the runner's health says so" yes "$(runner_health | grep -qE '^503 .*"image":false' && echo yes || echo no)"
@@ -545,7 +591,9 @@ status="$(chat "$WORK/f2.json" "$USER_B" "iso-$RUN_ID-f2" "ISO-HELLO $(mark f2) 
 check fail-closed "Pi image missing: the chat gets the usual error, and no container runs" "500 0" "$status $(pi_containers)"
 docker compose up -d --no-deps "$RUNNER" >/dev/null 2>&1
 wait_until 120 runner_ready && runner_changed=0 || record FAIL fail-closed "the runner didn't come back ready with its normal settings"
-unit="$(docker run --rm --network none --user 1000:1000 --tmpfs /tmp --tmpfs /data:uid=1000 -e AGENT="$AGENT" -e JUNIOR_SILVA_API_KEY=test-only -e JUNIOR_SILVA_PUBLIC_URL=http://127.0.0.1:8132 \
+# The shared code's own tests are written with Junior Silva's setting names, so they run with its profile, from
+# this checkout, whichever agent this is. The code they test is the one in this agent's image.
+unit="$(docker run --rm --network none --user 1000:1000 --tmpfs /tmp --tmpfs /data:uid=1000 --mount "type=bind,src=$PI_DIR/agents/junior-silva,dst=/app/agents/junior-silva,readonly" -e AGENT=junior-silva -e JUNIOR_SILVA_API_KEY=test-only -e JUNIOR_SILVA_PUBLIC_URL=http://127.0.0.1:8132 \
 	--entrypoint node "$BRIDGE_IMAGE" --test --test-name-pattern="refuses to start|health reports gVisor" \
 	bridge/test/runner.test.mjs bridge/test/container-runs.test.mjs bridge/test/chat-scope.test.mjs bridge/test/download-links.test.mjs bridge/test/chat-context.test.mjs 2>&1)"
 check fail-closed "gVisor missing, and missing or weak secrets: their tests pass (runner, bridge, identity, links, model setup)" "7 0" "$(printf '%s\n' "$unit" | sed -n 's/^ℹ pass //p') $(printf '%s\n' "$unit" | sed -n 's/^ℹ fail //p')"
@@ -562,13 +610,13 @@ docker rm -f "$container" >/dev/null 2>&1
 echo "=== 7. Putting everything back"
 docker compose up -d --no-deps "$BRIDGE" >/dev/null 2>&1
 wait_until 90 bridge_healthy && bridge_switched=0 || record FAIL settings "the bridge didn't come back healthy with its normal settings"
-check settings "the bridge is back on the real model setup" "" "$(inspect "$BRIDGE" '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^JS_MODEL_UPSTREAM=http://js-check-model')"
+check settings "the bridge is back on the real model setup" "" "$(container_setting "$BRIDGE" JS_MODEL_UPSTREAM | grep '^http://js-check-model')"
 docker rm -f js-check-model >/dev/null 2>&1
 remove_test_data
 check settings "test users and their folders removed" "0" "$(as_data_user "ls -d /d/users/$PROBE_A /d/users/$PROBE_B /d/users/$A_HASH /d/users/$(keyed user "$USER_B") 2>/dev/null | wc -l")"
 wait_until 120 on_all_slots
 check_settings "Settings again, after putting back"
-check settings "nothing left over: no check or Pi containers" "0 0" "$(docker ps -aq --filter "label=$LABEL" | wc -l) $(docker ps -aq --filter label=js.run=1 | wc -l)"
+check settings "nothing left over: no check or Pi containers" "0 0" "$(docker ps -aq --filter "label=$LABEL" | wc -l) $(docker ps -aq --filter "label=$PREFIX.run=1" | wc -l)"
 
 record LATER answer-filter "comes with P3.9"
 record LATER browser "done by hand in LibreChat with two accounts: see TESTING.md"

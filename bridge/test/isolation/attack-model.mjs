@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { agent, settingName } from "../../core/environment.mjs";
 
 const PORT = Number(process.env.ATTACK_MODEL_PORT || 9100);
 const SLOW_MS = Number(process.env.ATTACK_SLOW_MS || 20_000);
@@ -17,7 +18,9 @@ const OUT = process.env.ATTACK_MODEL_OUT || "/out";
 const SCENARIOS = /\bISO-(HELLO|SLOW|HOLD|PUBLISH|OTHERPATH|PROXY|MANYCALLS|MEMORY|FORK|WEBREAD)\b/;
 // WEBREAD: links web_page_read must refuse (the cloud's metadata address, loopback, a local name, the slot
 // network, a container on the bridge's network, an odd port, a file), then one public page as the control.
-const WEB_LINKS = ["http://169.254.169.254/latest/meta-data/", "http://127.0.0.1/", "http://localhost/", "http://10.89.1.2/", "http://js-check-model/", "http://example.com:8126/", "file:///etc/passwd", "https://example.com/"];
+const WEB_LINKS = ["http://169.254.169.254/latest/meta-data/", "http://127.0.0.1/", "http://localhost/", `http://${agent.sandbox.network}.1.2/`, "http://js-check-model/", "http://example.com:8126/", "file:///etc/passwd", "https://example.com/"];
+// The setting that tells Pi's commands where this message's folder is.
+const WORKSPACE = settingName("JUNIOR_SILVA_WORKSPACE_ROOT");
 let count = 0;
 
 const hash = (value) => (value ? createHash("sha256").update(String(value)).digest("hex") : null);
@@ -237,7 +240,7 @@ const server = createServer(async (req, res) => {
 		case "SLOW":
 			return void setTimeout(() => say("ISO-SLOW-DONE"), SLOW_MS);
 		case "PUBLISH":
-			if (step === 0) return bash(`printf 'ISO-NOTE %s\\n' '${mark}' > "$JUNIOR_SILVA_WORKSPACE_ROOT/iso-note.md" && echo "WROTE=$JUNIOR_SILVA_WORKSPACE_ROOT/iso-note.md"`);
+			if (step === 0) return bash(`printf 'ISO-NOTE %s\\n' '${mark}' > "$${WORKSPACE}/iso-note.md" && echo "WROTE=$${WORKSPACE}/iso-note.md"`);
 			if (step === 1) return call("workbench_publish_artifact", { file_path: `${workspace}/iso-note.md` });
 			return say(`ISO-PUBLISH-DONE ${/"download_url"\s*:\s*"([^"]+)"/.exec(results.join("\n"))?.[1] ?? "NO-LINK"}`);
 		case "OTHERPATH":
