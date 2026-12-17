@@ -142,7 +142,6 @@ for i in 1 2 3 4; do openssl rand -hex 32; done
 | `JUNIOR_SILVA_DOCKER_RAG_BASE_URL`, `RAG_API_KEY` | The RAG address this server can reach, and its key. The default is a container name that only exists on the dev server |
 | `TRANSLATOR_BASE_URL`, `TRANSLATOR_API_KEY` | From the team |
 | `WEB_SEARCH_ENABLED`, `WEB_SEARCH_API_KEY` | `true` plus a Serper key, or leave it `false` |
-| `WEB_SCRAPER_ENABLED` | `false`. There's no scraper yet |
 | `JUNIOR_TYPESENSE_*`, `JUNIOR_LEX_*` | Optional, from the team |
 
 **Check that no setting is set twice** (this prints only names):

@@ -119,8 +119,6 @@ GEMINI_API_KEY=YOUR_GEMINI_KEY
 
 RAG should be treated as a core configuration item for a capable Sri Lankan legal assistant. The remaining entries are capability-specific: users who need current law/news should enable web search, and users who need translation should configure the Translator.
 
-`WEB_SCRAPER_*` and `WEB_RERANKER_*` are reserved configuration today: the active public-search adapter calls Serper only. Firecrawl and Jina are not currently fallbacks, so those values may remain disabled.
-
 Never commit `.env` or a copy of it. Git ignores every file named `.env*` or `*.env`, apart from the examples. Do not put a credential in `LOCAL_CLI_SETUP.md`, `.env.example`, source code, screenshots, chat prompts, or an artifact.
 
 ### Drafter knowledge base directory
@@ -213,13 +211,10 @@ Linux/WSL:
 ./setup-junior-silva-v2.sh --mode docker --launch --skip-build
 ```
 
-For standalone Docker users with remote legal services, set the Docker-specific values rather than relying on the organisation’s local container names:
+For standalone Docker users with remote legal services, set the Docker-specific address rather than relying on the organisation’s local container names:
 
 ```dotenv
 JUNIOR_SILVA_DOCKER_RAG_BASE_URL=https://YOUR_ORG_RAG_HOST
-# These are normally blank because V2 native review/drafting is local to Pi.
-JUNIOR_SILVA_DOCKER_REVIEWER_BASE_URL=
-JUNIOR_SILVA_DOCKER_DRAFTER_BASE_URL=
 ```
 
 On Docker Desktop, if your developer RAG is in WSL and published to localhost, the Docker-specific RAG value is normally `http://host.docker.internal:8123`. On native Linux, prefer the organisation’s remote RAG endpoint unless Docker host networking has been deliberately configured by your administrator.

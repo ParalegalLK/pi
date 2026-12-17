@@ -117,7 +117,6 @@ export function serviceUrl(raw, serviceBase, pathPrefixes = ["/files", "/downloa
 	const base = new URL(serviceBase);
 	const candidate = new URL(raw, base);
 	if (candidate.origin === base.origin) return candidate.toString();
-	if (candidate.pathname.startsWith("/drafter-files/files/")) return new URL(`${candidate.pathname.slice("/drafter-files".length)}${candidate.search}`, base).toString();
 	if (pathPrefixes.some((prefix) => candidate.pathname.startsWith(prefix))) return new URL(`${candidate.pathname}${candidate.search}`, base).toString();
 	throw new Error(`Refused an output URL outside ${base.origin}`);
 }

@@ -135,9 +135,7 @@ pi/
 │   │   ├── openai.mjs                       OpenAI bridge, HMAC conversation sessions, upload manifest/deduplication and SSE progress
 │   │   └── pi-executor.mjs                  starts each message's Pi: in its own container through the runner, or locally for development
 │   ├── services/
-│   │   ├── drafter.mjs                      legacy adapter retained temporarily; not exposed by production MCP
 │   │   ├── preview.mjs                      presentation adapter around core/previews
-│   │   ├── reviewer.mjs                     legacy adapter retained temporarily; not exposed by production MCP
 │   │   └── web.mjs                          Serper legal-news/current-law search
 │   └── test/
 │       ├── agent.test.mjs                   picking the agent, and its profile matching its files
@@ -267,10 +265,10 @@ That is functional but it is a material deployment boundary: the legal-scope ext
 | Group | Examples | Purpose |
 | --- | --- | --- |
 | Pi model | JS_ALLOWED_MODELS, PI_PROVIDER, PI_MODEL, PI_THINKING, provider API keys | Pi’s reasoning model. In the hosted bridge the keys stay in the bridge: Pi calls the bridge’s model proxy with a run token, and the proxy adds the key. The bridge supports Anthropic (`ANTHROPIC_API_KEY`) and Google Gemini (`GEMINI_API_KEY`). LibreChat users pick a model from `JS_ALLOWED_MODELS`, and an effort level that model supports, for each message (headers `X-Pi-Model` and `X-Pi-Thinking`; the list with each model's levels is at `GET /v1/pi/models`). `PI_PROVIDER`, `PI_MODEL` and `PI_THINKING` are the default for a message that picks nothing. Each run's token allows only the model it was started with. |
-| legal services | RAG_*, TRANSLATOR_* | Active external legal-research and translation endpoints. Legacy Reviewer/Drafter variables may remain during migration but are not used by the production MCP server. |
+| legal services | RAG_*, TRANSLATOR_* | Active external legal-research and translation endpoints. |
 | direct source detail | JUNIOR_TYPESENSE_*, JUNIOR_LEX_LEGISLATION_* | Optional bounded detail behind RAG-cited cases, passages and books (source-scoped Typesense) plus original Acts/constitutional material and exact sections (Lex API using an internal read-only `X-API-Key`). These values never reach Pi or the user. |
 | private precedents | JUNIOR_SILVA_KB_ROOT, JUNIOR_SILVA_KB_HOST_PATH | Optional host-mounted, read-only Drafter precedent corpus; never copied into the image or repository. |
-| public web | WEB_SEARCH_*, optional scraper/reranker settings | Current public-source research. The current adapter calls Serper; scraper/reranker values are reserved configuration until an adapter uses them. |
+| public web | WEB_SEARCH_*, WEB_PAGE_READ_* | Current public-source research: the search calls Serper, and web_page_read opens one public page or document. |
 | tracing | JUNIOR_SILVA_TRACE_LOGS, JUNIOR_SILVA_LOG_ROOT, JUNIOR_SILVA_LOG_MAX_VALUE_BYTES | Local structured request/tool traces; restrict access because legal content can be sensitive. |
 | endpoint | JUNIOR_SILVA_API_KEY, PUBLIC_URL, MODEL_NAME, PORT | OpenAI-compatible endpoint and artifact URLs. |
 | storage | DATA_ROOT, ARTIFACT_ROOT, UPLOAD_ROOT, WORKSPACE_ROOT | Runtime data isolation. |
@@ -319,7 +317,7 @@ The optional interactive container is for one developer on their own machine. It
 docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile cli run --rm junior-silva-cli
 ~~~
 
-Compose connects to librechat_default and rag-chat-server_default external Docker networks by default. The active external service hostnames are RAG Chat Server and Translator; legacy Reviewer/Drafter endpoint configuration can be removed after operational migration.
+Compose connects to librechat_default and rag-chat-server_default external Docker networks by default. The external services are RAG Chat Server and the Translator.
 
 ### LibreChat
 
@@ -351,7 +349,7 @@ The full upstream `npm run check` should be run when needed; a historical genera
 - PPTX and XLSX previews are content inspections, not pixel-perfect native rendering.
 - PDF preview is extracted text, not a page-image rendering.
 - Preview parsing has byte/XML limits and sanitization, but OOXML preview code should receive ongoing adversarial/zip-bomb testing.
-- Public web research currently searches Serper results; Firecrawl and Jina configuration exists but is not yet invoked by services/web.mjs.
+- Public web research searches Serper results. There is no scraper or reranker.
 - Direct case/chunk/book retrieval is implemented via Typesense and legislation through Lex; indexed data and conversion can be incomplete or outdated.
 - PDF-to-DOCX uses pdf2docx and may differ from the source; scanned or complex PDFs can fall back to extracted text. Verify material notices and source layout. DOCX annotations are produced by the native renderer, not by a document-creation skill.
 - A formal authority/citation and quotation verification layer, data-retention/expiry policy, tenant-aware audit access, and legal-answer evaluation corpus remain valuable future work.

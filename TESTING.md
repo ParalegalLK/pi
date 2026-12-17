@@ -28,8 +28,8 @@ Run the focused tests for the feature changed in the current work first. Do not 
 
 - [ ] Web search.
 - [ ] Legal research through rag-chat-server (Researcher Silva).
-- [ ] Legal drafting through Drafter Weeramantry.
-- [ ] Simple email drafting without Drafter.
+- [ ] Legal drafting.
+- [ ] Simple email drafting.
 - [ ] Translation through Translator Siriwardena.
 - [ ] Pi correctly recognizes temporal relevance of web-search findings based on current time.
 - [ ] Web search plus rag-chat-server combined research.

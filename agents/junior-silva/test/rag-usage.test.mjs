@@ -80,6 +80,6 @@ test("requestCompletion passes a JSON answer's usage on too, and returns the sam
 	const init = { method: "POST", headers: { "Content-Type": "application/json", "x-test-json": "1" }, body: "{}" };
 	assert.equal(await requestCompletion(`${url}/v1/chat/completions`, init, "Test", 10_000, () => {}, (usage) => seen.push(usage)), "FAKE-RAG JSON answer.");
 	assert.deepEqual(seen, [RAG_USAGE]);
-	// Callers that pass no usage callback, such as the Translator's and the Reviewer's, work as before.
+	// Callers that pass no usage callback, such as the Translator's, work as before.
 	assert.equal(await requestCompletion(`${url}/v1/chat/completions`, init, "Test"), "FAKE-RAG JSON answer.");
 });

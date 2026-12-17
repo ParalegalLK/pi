@@ -1,12 +1,3 @@
-export async function requestJson(url, init, label, timeoutMs = 1_200_000) {
-	let response;
-	try { response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) }); }
-	catch (error) { throw new Error(`${label} could not connect: ${error instanceof Error ? error.message : String(error)}`); }
-	const text = await response.text();
-	if (!response.ok) throw new Error(`${label} returned HTTP ${response.status}: ${text.slice(0, 2_000)}`);
-	try { return JSON.parse(text); } catch { throw new Error(`${label} returned invalid JSON`); }
-}
-
 // Returns the answer text. onUsage gets the service's usage note, which OpenAI-style services send on their
 // final chunk: RAG Chat Server's is the real token count of the whole research run.
 export async function requestCompletion(url, init, label, timeoutMs = 1_200_000, onProgress = () => {}, onUsage = () => {}) {

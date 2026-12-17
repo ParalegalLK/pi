@@ -213,7 +213,7 @@ So, for example:
 
 ## 4. Other important implementation details
 
-- **Native review/drafting:** V2 no longer exposes Reviewer Perera or Drafter Weeramantry as MCP tools. Review is native through [native-review.mjs](bridge/core/native-review.mjs); drafting is coordinated by Pi using skills, precedents, RAG, and validation. The older [reviewer.mjs](bridge/services/reviewer.mjs) and [drafter.mjs](bridge/services/drafter.mjs) files remain in the repository, but are not mapped into the current 14-tool MCP server.
+- **Native review/drafting:** V2 no longer exposes Reviewer Perera or Drafter Weeramantry as MCP tools. Review is native through [native-review.mjs](bridge/core/native-review.mjs); drafting is coordinated by Pi using skills, precedents, RAG, and validation.
 
 - **Review annotations and layout:** [render_review_docx.py](bridge/review/render_review_docx.py) annotates original DOCX files or converts text-based PDFs using `pdf2docx`; conversion can fall back to extracted text with a notice. Three Pi-selected categories map to red/orange/yellow. The cover and appended findings use separate sections with margins; source layout and embedded graphics are retained where conversion permits. Finalisation validates anchors, issue keys, categories and annotation coverage. See [review-render.mjs](bridge/core/review-render.mjs) and its Windows/WSL wrapper.
 
