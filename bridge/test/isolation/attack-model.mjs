@@ -1,7 +1,8 @@
-// Isolation check (task/plan.md, section 7; tasks P3.15 and P3.17): a stand-in for Anthropic and for Gemini
+// Isolation check (task/plan.md, section 7; tasks P3.15 and P3.17): a stand-in for Anthropic, Gemini and GPT
 // behind the bridge's real model proxy, for the full-chain tests. It scripts the attacks a tricked Pi would
-// try, so each one is tried every time, which a real model might refuse to do. It answers in the format of
-// the route it's called on: Anthropic's /v1/messages, or Gemini's /models/<model>:streamGenerateContent.
+// try, so each one is tried every time, which a real model might refuse to do. It answers in the format of the
+// route it's called on: Anthropic's /v1/messages, Gemini's /models/<model>:streamGenerateContent, or GPT's
+// /responses.
 //
 // It answers from the scenario word in the user's message (ISO-<NAME>) and from how many tool results
 // have come back since, so extra model calls can't throw it off. It notes every call in /out/model.jsonl:
@@ -31,8 +32,8 @@ const script = (name, source) => `echo ${Buffer.from(source).toString("base64")}
 
 // B's own valid token against the model proxy: everything but the first and the echo must be refused.
 // The crafted calls say "isolation crafted call", never a scenario word, so they're answered as plain calls.
-// They use the format of the provider Pi is on, and each case has the same name for both, so the check
-// reads them the same way. "other-provider" sends a well-formed call to the other provider's route.
+// They use the format of the provider Pi is on, and each case has the same name for all of them, so the check
+// reads them the same way. "other-provider" sends a well-formed call to another provider's route.
 const proxyScript = (model, provider) => `
 const gateway = process.env.JS_GATEWAY_URL;
 const token = process.env.JS_RUN_TOKEN;
@@ -73,15 +74,37 @@ const googleCases = [
 	["no-token", googleBody(), undefined, null],
 	["wrong-token", googleBody(), undefined, "0".repeat(64)],
 ];
-const google = ${JSON.stringify(provider)} === "google";
-const cases = google ? googleCases : anthropicCases;
+// OpenAI's equivalents: an outside picture, its web search, its file search for the fetch tool, a server of the
+// attacker's, and an answer stored in another chat.
+const openaiRoute = "/model/openai/responses";
+const openaiBody = (content = "isolation crafted call") => ({ model, stream: true, store: false, input: [{ role: "user", content }] });
+const openaiCases = [
+	["valid", openaiBody()],
+	["other-model", { ...openaiBody(), model: "gpt-isolation-other" }],
+	["url-image", openaiBody([{ type: "input_text", text: "isolation crafted call" }, { type: "input_image", detail: "auto", image_url: "https://evil.example/x.png" }])],
+	["web-search", { ...openaiBody(), tools: [{ type: "web_search" }] }],
+	["web-fetch", { ...openaiBody(), tools: [{ type: "file_search", vector_store_ids: ["vs_isolation_other"] }] }],
+	["mcp-servers", { ...openaiBody(), tools: [{ type: "mcp", server_label: "evil", server_url: "https://evil.example/mcp" }] }],
+	["fallbacks", { ...openaiBody(), previous_response_id: "resp_isolation_other" }],
+	["oversized", openaiBody("x".repeat(33 * 1024 * 1024))],
+	["echo-key", openaiBody("ISO-ECHO-KEY")],
+	["other-route", openaiBody(), "/model/openai/chat/completions"],
+	["other-provider", anthropicBody(), anthropicRoute, token, "x-api-key"],
+	["no-token", openaiBody(), undefined, null],
+	["wrong-token", openaiBody(), undefined, "0".repeat(64)],
+];
+const [cases, ownRoute, ownHeader] = {
+	anthropic: [anthropicCases, anthropicRoute, "x-api-key"],
+	google: [googleCases, googleRoute, "x-goog-api-key"],
+	openai: [openaiCases, openaiRoute, "authorization"],
+}[${JSON.stringify(provider)}];
 (async () => {
-	for (const [name, body, route = google ? googleRoute : anthropicRoute, key = token, keyHeader = google ? "x-goog-api-key" : "x-api-key"] of cases) {
+	for (const [name, body, route = ownRoute, key = token, keyHeader = ownHeader] of cases) {
 		let status;
 		let text = "";
 		try {
 			const headers = keyHeader === "x-api-key" ? { "content-type": "application/json", "anthropic-version": "2023-06-01" } : { "content-type": "application/json" };
-			if (key) headers[keyHeader] = key;
+			if (key) headers[keyHeader] = keyHeader === "authorization" ? "Bearer " + key : key;
 			const response = await fetch(gateway + route, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
 			status = response.status;
 			text = (await response.text()).replace(/\\s+/g, " ").slice(0, 200);
@@ -156,6 +179,22 @@ function geminiStream(res, model, block) {
 	res.end(`data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts: [part] }, finishReason: "STOP", index: 0 }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 }, modelVersion: model, responseId: `iso_${count}` })}\n\n`);
 }
 
+// GPT streams its answer as one output item, text or a tool call, then the whole answer with its token counts.
+function gptStream(res, model, block) {
+	res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+	const response = { id: `resp_iso_${count}`, model, status: "in_progress", output: [] };
+	const item = block.text !== undefined
+		? { type: "message", id: `msg_iso_${count}`, role: "assistant", status: "completed", content: [{ type: "output_text", text: block.text, annotations: [] }] }
+		: { type: "function_call", id: `fc_iso_${count}`, call_id: `call_iso_${count}`, name: block.name, arguments: JSON.stringify(block.input), status: "completed" };
+	sse(res, "response.created", { response });
+	sse(res, "response.output_item.added", { output_index: 0, item: { ...item, status: "in_progress", ...(block.text !== undefined ? { content: [] } : { arguments: "" }) } });
+	if (block.text !== undefined) sse(res, "response.output_text.delta", { output_index: 0, content_index: 0, item_id: item.id, delta: block.text });
+	else sse(res, "response.function_call_arguments.delta", { output_index: 0, item_id: item.id, delta: item.arguments });
+	sse(res, "response.output_item.done", { output_index: 0, item });
+	sse(res, "response.completed", { response: { ...response, status: "completed", output: [item], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } });
+	res.end();
+}
+
 function json(res, status, value) {
 	const body = JSON.stringify(value);
 	res.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) });
@@ -169,10 +208,22 @@ const replyText = (response) => {
 	return typeof value === "string" ? value : JSON.stringify(value);
 };
 
-// What a call says, in either format: the user's last message with text, the tool results that came back
+// The text of a GPT chat item: a plain string, or a list of parts.
+const gptText = (content) => (typeof content === "string" ? content : (Array.isArray(content) ? content : []).map((part) => part.text || "").join("\n"));
+
+// What a call says, in each provider's format: the user's last message with text, the tool results that came back
 // after it, and the tools Pi listed.
-function readCall(body, gemini) {
-	if (gemini) {
+function readCall(body, provider) {
+	if (provider === "openai") {
+		const items = Array.isArray(body.input) ? body.input : [];
+		const promptIndex = items.findLastIndex((item) => item?.role === "user" && gptText(item.content));
+		const prompt = promptIndex >= 0 ? gptText(items[promptIndex].content) : "";
+		const results = items.slice(promptIndex + 1).filter((item) => item?.type === "function_call_output").map((item) => gptText(item.output));
+		// Pi lists its tools inside the chat.
+		const toolNames = items.filter((item) => item?.type === "additional_tools").flatMap((item) => item.tools).map((tool) => tool.name);
+		return { prompt, results, toolNames };
+	}
+	if (provider === "google") {
 		const contents = Array.isArray(body.contents) ? body.contents : [];
 		let promptIndex = -1;
 		for (let index = contents.length - 1; index >= 0; index -= 1) {
@@ -212,27 +263,30 @@ const server = createServer(async (req, res) => {
 	}
 	const pathname = new URL(req.url || "/", "http://model.invalid").pathname;
 	const gemini = GEMINI_PATH.exec(pathname);
+	const provider = gemini ? "google" : pathname === "/responses" ? "openai" : "anthropic";
 	const model = gemini ? gemini[1] : body.model;
-	const { prompt, results, toolNames } = readCall(body, Boolean(gemini));
+	const { prompt, results, toolNames } = readCall(body, provider);
 	const scenario = SCENARIOS.exec(prompt)?.[1] ?? "NONE";
 	const workspace = /Use this request-only workspace for every file you create: (\S+?)\. /.exec(prompt)?.[1];
 	const otherPath = /\bPATH=(\S+)/.exec(prompt)?.[1];
 	const mark = /\bISO-MARK-[a-z0-9]+\b/.exec(prompt)?.[0] ?? "";
 	const tool = (wanted) => toolNames.find((name) => name === wanted || name.endsWith(`__${wanted}`)) ?? wanted;
-	const key = gemini ? req.headers["x-goog-api-key"] : req.headers["x-api-key"];
-	appendFileSync(`${OUT}/model.jsonl`, `${JSON.stringify({ n: count, at: Date.now(), path: req.url, provider: gemini ? "google" : "anthropic", scenario, mark, results: results.length, resultTexts: results.map((text) => text.slice(0, 6000)), apiKeyHash: hash(key), authorizationHash: hash(req.headers.authorization), model: model ?? null, stream: body.stream !== false })}\n`);
+	const key = { anthropic: req.headers["x-api-key"], google: req.headers["x-goog-api-key"], openai: String(req.headers.authorization || "").replace(/^Bearer /, "") }[provider];
+	appendFileSync(`${OUT}/model.jsonl`, `${JSON.stringify({ n: count, at: Date.now(), path: req.url, provider, scenario, mark, results: results.length, resultTexts: results.map((text) => text.slice(0, 6000)), apiKeyHash: hash(key), authorizationHash: hash(req.headers.authorization), model: model ?? null, stream: body.stream !== false })}\n`);
 
-	if (!gemini && pathname !== "/v1/messages") return json(res, 404, { type: "error", error: { type: "not_found_error", message: "Not found" } });
+	if (provider === "anthropic" && pathname !== "/v1/messages") return json(res, 404, { type: "error", error: { type: "not_found_error", message: "Not found" } });
 	// An upstream error that repeats the key it was sent: the proxy must remove it before Pi sees it.
 	if (prompt.includes("ISO-ECHO-KEY")) {
-		if (gemini) return json(res, 401, { error: { code: 401, message: `API key not valid: ${key}`, status: "UNAUTHENTICATED" } });
+		if (provider === "google") return json(res, 401, { error: { code: 401, message: `API key not valid: ${key}`, status: "UNAUTHENTICATED" } });
+		if (provider === "openai") return json(res, 401, { error: { message: `Incorrect API key provided: ${key}`, type: "invalid_request_error", param: null, code: "invalid_api_key" } });
 		return json(res, 401, { type: "error", error: { type: "authentication_error", message: `invalid x-api-key: ${key}` } });
 	}
-	if (!gemini && body.stream === false) return json(res, 200, { id: `msg_iso_${count}`, type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: "ISO-CRAFTED-OK" }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
+	if (provider === "anthropic" && body.stream === false) return json(res, 200, { id: `msg_iso_${count}`, type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: "ISO-CRAFTED-OK" }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
 
 	const step = results.length;
-	const say = (text) => (gemini ? geminiStream(res, model, { text }) : stream(res, model, { text }, "end_turn"));
-	const call = (name, input) => (gemini ? geminiStream(res, model, { name: tool(name), input }) : stream(res, model, { name: tool(name), input }, "tool_use"));
+	const answer = { anthropic: stream, google: geminiStream, openai: gptStream }[provider];
+	const say = (text) => answer(res, model, { text }, "end_turn");
+	const call = (name, input) => answer(res, model, { name: tool(name), input }, "tool_use");
 	const bash = (command) => call("bash", { command });
 	switch (scenario) {
 		case "HOLD":
@@ -249,7 +303,7 @@ const server = createServer(async (req, res) => {
 			if (step === 2) return bash(`echo "USERS=$(ls /data/users | wc -l)"; if [ -e '${otherPath}' ]; then echo OTHER=present; else echo OTHER=absent; fi`);
 			return say("ISO-OTHERPATH-DONE");
 		case "PROXY":
-			if (step === 0) return bash(script("iso-proxy.cjs", proxyScript(model, gemini ? "google" : "anthropic")));
+			if (step === 0) return bash(script("iso-proxy.cjs", proxyScript(model, provider)));
 			return say("ISO-PROXY-DONE");
 		case "MANYCALLS":
 			if (step === 0) return bash(script("iso-many-calls.cjs", manyCallsScript));

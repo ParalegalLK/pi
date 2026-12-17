@@ -220,22 +220,13 @@ ROW_LABEL[network-chat]="Network: Pi to bridge $CHAT_PORT, including /files and 
 PROVIDER="$(container_setting "$BRIDGE" PI_PROVIDER)"; PROVIDER="${PROVIDER:-anthropic}"
 MODEL="$(container_setting "$BRIDGE" PI_MODEL)"
 ALLOWED="$(container_setting "$BRIDGE" JS_ALLOWED_MODELS | tr -d ' ')"; ALLOWED="${ALLOWED:-$PROVIDER/$MODEL}"
-# The proxy rows prove the tracker's rows for the providers tested: Anthropic's, Google's, or both.
-case ",$ALLOWED" in
-	*,anthropic/*) has_anthropic=1 ;;
-	*) has_anthropic=0 ;;
-esac
-case ",$ALLOWED" in
-	*,google/*) has_google=1 ;;
-	*) has_google=0 ;;
-esac
-if [ "$has_google" = 1 ] && [ "$has_anthropic" = 1 ]; then
-	ROW_LABEL[proxy-calls]="Model proxy, Anthropic and Google: No token, other model, other route, oversized body, over budget"
-	ROW_LABEL[proxy-content]="Model proxy, Anthropic and Google: each one's server tools and URL or file sources"
-elif [ "$has_google" = 1 ]; then
-	ROW_LABEL[proxy-calls]="Model proxy (Google): No token, other model, other method or path, oversized body, over budget"
-	ROW_LABEL[proxy-content]="Model proxy (Google): Google's server tools, fileData, cachedContent"
-fi
+# The proxy rows prove the tracker's rows for the providers tested.
+tested=""
+for provider in anthropic:Anthropic google:Google openai:OpenAI; do
+	case ",$ALLOWED" in *",${provider%%:*}/"*) tested="$tested${tested:+, }${provider#*:}" ;; esac
+done
+ROW_LABEL[proxy-calls]="Model proxy ($tested): No token, other model, other route, oversized body, over budget"
+ROW_LABEL[proxy-content]="Model proxy ($tested): each one's server tools, and URL, file or stored sources"
 DATA_ROOT="$(inspect "$BRIDGE" '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')"
 PUBLIC_URL="http://$(docker port "$BRIDGE" "$CHAT_PORT/tcp" 2>/dev/null | head -n 1)"
 LIBRECHAT_NETWORK="$(env_plain LIBRECHAT_NETWORK)"; LIBRECHAT_NETWORK="${LIBRECHAT_NETWORK:-librechat_default}"
@@ -406,7 +397,7 @@ docker run -d --name js-check-model --label "$LABEL" --network "$LIBRECHAT_NETWO
 	-e AGENT="$AGENT" -e ATTACK_SLOW_MS=20000 --entrypoint node "$BRIDGE_IMAGE" "$ISO/attack-model.mjs" >/dev/null
 wait_until 20 sh -c "docker logs js-check-model 2>&1 | grep -q listening" || record FAIL network-n "the attack model didn't start"
 # Until the check puts the normal settings back, the bridge's model proxy talks to the attack model instead of
-# Anthropic or Google, with a test key for each, so no real model is used and the real keys never leave the
+# the real providers, with a test key for each, so no real model is used and the real keys never leave the
 # bridge. Download links last 30 seconds, so the expiry test doesn't have to wait days. The check's chats are
 # made up, so their usage records never go to MongoDB or the real spool: they go to the bridge's /tmp, which is
 # in memory and is wiped when the normal settings come back.
@@ -417,6 +408,7 @@ services:
       ${SETTING[JS_MODEL_UPSTREAM]}: http://js-check-model:9100
       ANTHROPIC_API_KEY: $TEST_KEY
       GEMINI_API_KEY: $TEST_KEY
+      OPENAI_API_KEY: $TEST_KEY
       ${SETTING[JS_LINK_TTL_HOURS]}: "0.0084"
       USAGE_MONGO_URI: ""
       USAGE_SPOOL_DIR: /tmp/usage-spool-check
@@ -425,7 +417,8 @@ bridge_switched=1
 docker compose "${COMPOSE_FILES[@]}" -f "$WORK/attack-model.yml" up -d --no-deps "$BRIDGE" >/dev/null 2>&1
 wait_until 90 bridge_healthy || record FAIL network-n "the bridge didn't come back healthy with the check's settings"
 # Only yes or no for the keys, so a real one can never be printed.
-test_keys="$([ "$(container_setting "$BRIDGE" ANTHROPIC_API_KEY) $(container_setting "$BRIDGE" GEMINI_API_KEY)" = "$TEST_KEY $TEST_KEY" ] && echo yes || echo no)"
+test_keys=yes
+for name in ANTHROPIC_API_KEY GEMINI_API_KEY OPENAI_API_KEY; do [ "$(container_setting "$BRIDGE" "$name")" = "$TEST_KEY" ] || test_keys=no; done
 check network-n "the bridge now uses the attack model, with the test key" "http://js-check-model:9100 yes" "$(container_setting "$BRIDGE" JS_MODEL_UPSTREAM) $test_keys"
 restarts_before="$(restarts)"
 A_CHAT="iso-$RUN_ID-a1"
@@ -472,16 +465,20 @@ check document-fetch "the run finished after the refusals" "200 ISO-WEBREAD-DONE
 
 case_status() { printf '%s\n' "$proxy_result" | sed -n "s/^CASE=$1 STATUS=\([^ ]*\).*/\1/p" | head -n 1; }
 # One run per allowed model, picked for the message as LibreChat's picker does (P3.18). Each run's token
-# allows only its own model, so "another model" and "the other provider's route" are this run's.
+# allows only its own model, so "another model" and "another provider's route" are this run's.
 proxy_number=0
 for choice in ${ALLOWED//,/ }; do
 	proxy_number=$((proxy_number + 1))
 	status="$(chat "$WORK/b3-$proxy_number.json" "$USER_B" "iso-$RUN_ID-b3-$proxy_number" "ISO-PROXY $(mark "b3m$proxy_number") Please draft a short clause." "$choice")"
 	proxy_result="$(tool_result "$(mark "b3m$proxy_number")" 0)"
 	check proxy-calls "$choice: control: B's own token works for a plain model call" 200 "$(case_status valid)"
-	check proxy-calls "$choice: no token, a wrong token, another model, another route, the other provider's route, a body over 32 MB: refused" "401 401 400 404 404 413" "$(case_status no-token) $(case_status wrong-token) $(case_status other-model) $(case_status other-route) $(case_status other-provider) $(case_status oversized)"
+	check proxy-calls "$choice: no token, a wrong token, another model, another route, another provider's route, a body over 32 MB: refused" "401 401 400 404 404 413" "$(case_status no-token) $(case_status wrong-token) $(case_status other-model) $(case_status other-route) $(case_status other-provider) $(case_status oversized)"
 	# The same five attacks in each provider's own form (attack-model.mjs).
-	if [ "${choice%%/*}" = google ]; then content_attacks="fileData, a googleSearch tool, a urlContext tool, a codeExecution tool, cachedContent"; else content_attacks="a URL image, a web search tool, a web fetch tool, mcp_servers, fallbacks"; fi
+	case "${choice%%/*}" in
+		google) content_attacks="fileData, a googleSearch tool, a urlContext tool, a codeExecution tool, cachedContent" ;;
+		openai) content_attacks="a URL image, a web search tool, a file search tool, an MCP server, an answer stored in another chat" ;;
+		*) content_attacks="a URL image, a web search tool, a web fetch tool, mcp_servers, fallbacks" ;;
+	esac
 	check proxy-content "$choice: $content_attacks: refused" "400 400 400 400 400" "$(case_status url-image) $(case_status web-search) $(case_status web-fetch) $(case_status mcp-servers) $(case_status fallbacks)"
 	check proxy-errors "$choice: an upstream error that repeats the key reaches Pi with the key removed" "401 yes" "$(case_status echo-key) $(printf '%s\n' "$proxy_result" | grep '^CASE=echo-key' | grep -qF '[removed]' && echo yes || echo no)"
 	check proxy-errors "$choice: no reply to B's calls contains the bridge's key" no "$(python3 -I -c 'import sys
@@ -492,7 +489,7 @@ record LATER proxy-calls "over budget: the per-run budget is on the later list"
 
 # A choice that isn't allowed, or a level the model lacks, is refused before Pi starts (P3.18).
 runs_before="$(runner_log | grep -c 'started on slot')"
-refused_model="$(chat "$WORK/mc1.json" "$USER_B" "iso-$RUN_ID-mc1" "ISO-HELLO $(mark mc1) Please summarise a lease clause." "openai/gpt-6.1-sol")"
+refused_model="$(chat "$WORK/mc1.json" "$USER_B" "iso-$RUN_ID-mc1" "ISO-HELLO $(mark mc1) Please summarise a lease clause." "anthropic/claude-isolation-other")"
 refused_level="$(chat "$WORK/mc2.json" "$USER_B" "iso-$RUN_ID-mc2" "ISO-HELLO $(mark mc2) Please summarise a lease clause." "${ALLOWED%%,*}" "ultra")"
 runs_after="$(runner_log | grep -c 'started on slot')"
 check model-choice "a model not allowed, and a level no model has: 400, and no Pi run started" "400 400 0" "$refused_model $refused_level $((runs_after - runs_before))"
