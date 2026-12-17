@@ -1,6 +1,7 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { agent } from "../core/environment.mjs";
+import { openaiCallProblem } from "./openai-model-policy.mjs";
 
 // Pi calls the model through here with its run token. The proxy checks the call, swaps the token for the
 // real key, and streams the answer back, so Pi never needs the key. Each run may call only the provider
@@ -11,6 +12,7 @@ const MAX_MODEL_BYTES = 32 * 1024 * 1024;
 export const MODEL_PROVIDERS = {
 	anthropic: { keySetting: "ANTHROPIC_API_KEY", upstream: "https://api.anthropic.com" },
 	google: { keySetting: "GEMINI_API_KEY", upstream: "https://generativelanguage.googleapis.com/v1beta" },
+	openai: { keySetting: "OPENAI_API_KEY", upstream: "https://api.openai.com/v1" },
 };
 
 // Every field Pi's Anthropic code can send (packages/ai/src/api/anthropic-messages.ts, buildParams), except
@@ -28,6 +30,9 @@ const BETA_VALUES = new Set([
 ]);
 
 const RETURNED_HEADERS = ["content-type", "request-id", "retry-after", "retry-after-ms"];
+
+// OpenAI repeats the beginning and the end of a wrong key in its error, with stars in between.
+const PART_OF_A_KEY = /\bsk-[A-Za-z0-9_*-]{8,}/g;
 
 // A server tool, such as web_fetch or web_search, always has a type. Pi's own tools never do.
 function customTool(tool) {
@@ -136,8 +141,8 @@ const GOOGLE_STATUS = { 400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED", 404: "N
 // The proxy's own refusals, in the shape of the provider Pi is calling, so Pi handles them as it would one
 // of that provider's errors.
 export function providerError(provider, res, status, type, message) {
-	if (provider !== "google") return modelError(res, status, type, message);
-	const body = JSON.stringify({ error: { code: status, message, status: GOOGLE_STATUS[status] ?? "UNKNOWN" } });
+	if (provider !== "google" && provider !== "openai") return modelError(res, status, type, message);
+	const body = JSON.stringify({ error: provider === "google" ? { code: status, message, status: GOOGLE_STATUS[status] ?? "UNKNOWN" } : { message, type, param: null, code: null } });
 	res.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) });
 	res.end(body);
 }
@@ -180,6 +185,17 @@ const UPSTREAM_CALLS = {
 			return headers;
 		},
 	},
+	openai: {
+		problem: (body, req, settings) => openaiCallProblem(body, settings.model),
+		// OpenAI keeps the cached start of a chat apart by this key. It only changes speed and price, never the
+		// answer. It's always this chat's own, so a call can't test what another chat has in the cache. Only a call
+		// that switches caching off has none, as when Pi shortens a long chat.
+		prepare(body, chatHash) {
+			if (body.prompt_cache_key !== undefined || body.prompt_cache_options === undefined) body.prompt_cache_key = `${agent.sessionPrefix}${chatHash}`;
+		},
+		url: (upstream) => `${upstream}/responses`,
+		headers: (incoming, apiKey) => ({ authorization: `Bearer ${apiKey}`, "content-type": "application/json", accept: "text/event-stream" }),
+	},
 };
 
 // settings: { provider, chatHash, model, pathModel, apiKey, upstream }. pathModel is the model a Gemini call
@@ -196,14 +212,16 @@ export async function proxyModelCall(req, res, { provider = "anthropic", chatHas
 		return providerError(provider, res, 400, "invalid_request_error", "This model call isn't allowed");
 	}
 	if (!apiKey) return providerError(provider, res, 503, "api_error", "The model service isn't set up");
+	call.prepare?.(body, chatHash);
 	const cancel = new AbortController();
 	// Pi stopped or went away, so nobody is waiting for the answer.
 	res.once("close", () => cancel.abort());
 	let answer;
 	try {
 		// The body that was checked is the body that's sent. Forwarding the raw bytes would let a body with
-		// two "model" fields pass the check with one value and reach Anthropic with the other.
-		answer = await fetch(call.url(upstream.replace(/\/+$/, ""), model), { method: "POST", headers: call.headers(req.headers, apiKey), body: JSON.stringify(body), signal: cancel.signal });
+		// two "model" fields pass the check with one value and reach Anthropic with the other. A redirect is
+		// never followed, because it would take the key and the chat to another address.
+		answer = await fetch(call.url(upstream.replace(/\/+$/, ""), model), { method: "POST", headers: call.headers(req.headers, apiKey), body: JSON.stringify(body), redirect: "error", signal: cancel.signal });
 	} catch (error) {
 		if (cancel.signal.aborted) return;
 		console.error(`[${agent.logName}] The model service could not be reached for chat ${chatHash}: ${error?.cause?.code || error?.name || "unknown error"}`);
@@ -215,7 +233,7 @@ export async function proxyModelCall(req, res, { provider = "anthropic", chatHas
 		if (value) headers[name] = value;
 	}
 	if (!answer.ok) {
-		const text = (await answer.text().catch(() => "")).replaceAll(apiKey, "[removed]");
+		const text = (await answer.text().catch(() => "")).replaceAll(apiKey, "[removed]").replace(PART_OF_A_KEY, "[removed]");
 		res.writeHead(answer.status, { ...headers, "Content-Length": Buffer.byteLength(text) });
 		return res.end(text);
 	}

@@ -88,6 +88,7 @@ provider="${provider:-google}"
 case "$provider" in
   anthropic) provider_key='ANTHROPIC_API_KEY' ;;
   google) provider_key='GEMINI_API_KEY' ;;
+  openai) provider_key='OPENAI_API_KEY' ;;
   *) echo "Unsupported PI_PROVIDER '$provider'. Configure a supported provider and its key in .env." >&2; exit 1 ;;
 esac
 if ! configured_value "$provider_key"; then

@@ -24,7 +24,7 @@ Install or obtain access to the following before setup:
 - Node.js 24 or later and npm for a native CLI installation.
 - Docker Desktop on Windows, or Docker Engine plus the Compose plugin on Linux, for Docker mode or the OpenAI-compatible endpoint.
 - PowerShell 7 or Windows PowerShell for Windows; Bash for Linux/WSL.
-- An authorised model-provider API key: Anthropic for the default configuration, or Google if you change `PI_PROVIDER` to `google`.
+- An authorised model-provider API key: Anthropic for the default configuration, or Google or OpenAI if you change `PI_PROVIDER` to `google` or `openai`.
 - An authorised RAG Chat Server base URL and RAG API key. Do not use another team’s internal service address or token without approval.
 - Optional service credentials for web search, translation, Lex/Typesense source details, and the hosted HTTP endpoint.
 - Optional: WSL on Windows. It is recommended for the portable legal-DOCX renderer when native Windows lacks Pandoc or LibreOffice.
@@ -98,7 +98,7 @@ RAG_BASE_URL=https://YOUR_ORG_RAG_HOST
 RAG_API_KEY=YOUR_RAG_KEY
 ```
 
-To use Gemini with the native CLI, set all three model values coherently. The hosted V2 bridge accepts only `PI_PROVIDER=anthropic` for now, because Pi's model calls go through its model proxy, which has no Google route yet:
+To use Gemini, set all three model values and its key together. For GPT, use `openai`, such as `gpt-6.1-sol`, and `OPENAI_API_KEY`. The native CLI and the hosted V2 bridge take the same values:
 
 ```dotenv
 PI_PROVIDER=google

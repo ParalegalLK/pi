@@ -31,6 +31,16 @@ test("the picker's list: each allowed model with its own levels from Pi's catalo
 	}
 });
 
+test("GPT in the picker's list, with each model's own levels: Terra can think not at all, Sol always thinks", () => {
+	const choices = loadModelChoices({ ...BOTH, OPENAI_API_KEY: "test-openai-key", JS_ALLOWED_MODELS: `${BOTH.JS_ALLOWED_MODELS},openai/gpt-6.1-sol,openai/gpt-6.1-terra` });
+	const { models } = piModelsCatalog(choices);
+	assert.deepEqual(models.map((model) => [`${model.provider}/${model.id}`, model.name]).slice(2), [["openai/gpt-6.1-sol", "GPT-6.1 Sol"], ["openai/gpt-6.1-terra", "GPT-6.1 Terra"]]);
+	assert.deepEqual(models[2].thinkingLevels, ["low", "medium", "high", "xhigh", "max"]);
+	assert.deepEqual(models[3].thinkingLevels, ["off", "low", "medium", "high", "xhigh", "max"]);
+	assert.deepEqual(modelChoice({ "x-pi-model": "openai/gpt-6.1-sol" }, choices), { provider: "openai", model: "gpt-6.1-sol", thinking: "medium", name: "GPT-6.1 Sol" });
+	assert.throws(() => modelChoice({ "x-pi-model": "openai/gpt-6.1-sol", "x-pi-thinking": "off" }, choices), (error) => error.status === 400 && /Choose one of: low, medium/.test(error.message));
+});
+
 test("a message's choice: the picked model and level, or the default", () => {
 	const choices = loadModelChoices({ ...BOTH, PI_THINKING: "xhigh" });
 	assert.deepEqual(modelChoice({ "x-pi-model": "google/gemini-3.8-flash", "x-pi-thinking": "low" }, choices), { provider: "google", model: "gemini-3.8-flash", thinking: "low", name: "Gemini 3.8 Flash" });
@@ -63,10 +73,11 @@ test("choices that aren't allowed get 400 with fixed text, which never repeats w
 
 test("the model settings are checked at start, naming the setting to fix", () => {
 	for (const [label, settings, expected] of [
-		["a default provider with no route", { ...KEYS, PI_PROVIDER: "openai", PI_MODEL: "gpt-6.1-sol" }, /PI_PROVIDER must be anthropic or google/],
+		["a default provider with no route", { ...KEYS, PI_PROVIDER: "mistral", PI_MODEL: "mistral-large-latest" }, /PI_PROVIDER must be anthropic, google or openai\./],
 		["no default model", { ...KEYS, PI_PROVIDER: "anthropic" }, /PI_MODEL is not configured in \.env/],
 		["not a provider/model pair", { ...BOTH, JS_ALLOWED_MODELS: "gemini-3.8-flash" }, /isn't a provider\/model pair/],
-		["a provider the proxy has no route for", { ...BOTH, JS_ALLOWED_MODELS: "anthropic/claude-opus-5-5,openai/gpt-6.1-sol" }, /no route for openai/],
+		["a provider the proxy has no route for", { ...BOTH, JS_ALLOWED_MODELS: "anthropic/claude-opus-5-5,mistral/mistral-large-latest" }, /no route for mistral\. It has routes for anthropic, google and openai\./],
+		["GPT without OpenAI's key", { ...BOTH, JS_ALLOWED_MODELS: "anthropic/claude-opus-5-5,openai/gpt-6.1-sol" }, /OPENAI_API_KEY is not configured in \.env\. openai\/gpt-6\.1-sol needs it\./],
 		["a model Pi's catalog doesn't know", { ...BOTH, JS_ALLOWED_MODELS: "anthropic/claude-opus-5-5,anthropic/claude-made-up" }, /anthropic\/claude-made-up isn't in Pi's model catalog/],
 		["a missing key", { ...BOTH, GEMINI_API_KEY: "" }, /GEMINI_API_KEY is not configured in \.env\. google\/gemini-3\.8-flash needs it\./],
 		["a default that isn't allowed", { ...BOTH, PI_MODEL: "claude-sonnet-5-5" }, /JS_ALLOWED_MODELS must include them/],

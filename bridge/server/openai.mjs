@@ -50,7 +50,7 @@ const LOCAL_PI_ADDRESS = "127.0.0.1";
 // Each run gets its own settings folder in here, removed when the run ends.
 const RUNS_ROOT = path.join(path.dirname(artifactsRoot), "pi-runs");
 // Pi fills in $JS_RUN_TOKEN from its own settings when it calls the model, so the token is never
-// written to disk. The proxy swaps it for the real key. Both providers point at the proxy, which lets
+// written to disk. The proxy swaps it for the real key. Every provider points at the proxy, which lets
 // each run call only the provider and model it was started with (P3.18).
 const PI_MODELS_SETTINGS = `${JSON.stringify({ providers: Object.fromEntries(Object.keys(MODEL_PROVIDERS).map((provider) => [provider, { baseUrl: `http://${LOCAL_PI_ADDRESS}:${GATEWAY_PORT}/model/${provider}`, apiKey: "$JS_RUN_TOKEN" }])) }, null, 2)}\n`;
 
@@ -871,7 +871,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
 requiredEnv("JS_IDENTITY_SECRET");
 requiredEnv("JUNIOR_SILVA_ARTIFACT_SECRET");
 if (env("JS_NATIVE_DEV")) throw new Error(`${settingName("JS_NATIVE_DEV")} is only for the native CLI. Remove it from the bridge's settings.`);
-// Pi's model calls go through the model proxy, which has a route for Anthropic and for Google only
+// Pi's model calls go through the model proxy, which has a route for Anthropic, Google and OpenAI only
 // (task/plan.md 3.8), and holds their real keys. Users pick from these models for each message (P3.18).
 const modelChoices = loadModelChoices();
 if (PI_EXECUTOR !== "container" && PI_EXECUTOR !== "local") throw new Error(`${settingName("JS_PI_EXECUTOR")} must be container or local.`);

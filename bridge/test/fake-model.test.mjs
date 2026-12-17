@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { ask, askStreaming, brokenDownloadLink, GEMINI_SETTINGS, GEMINI_TEST_MODEL, piProcesses, processSettings, PROXY_REAL_KEY, send, startBridgeWithFakeModel, TEST_MODEL } from "./fake-model/bridge.mjs";
+import { ask, askStreaming, brokenDownloadLink, GEMINI_SETTINGS, GEMINI_TEST_MODEL, GPT_SETTINGS, piProcesses, processSettings, PROXY_REAL_KEY, send, startBridgeWithFakeModel, TEST_MODEL } from "./fake-model/bridge.mjs";
 import { agentFolder } from "../core/environment.mjs";
 import { startFakeModel } from "./fake-model/server.mjs";
 
@@ -198,8 +198,7 @@ test("during a run, real Pi holds no model key, and its own settings folder poin
 		await waitUntil(() => fake.requests.length === 1, 20_000, "Pi to call the model");
 		const [pid] = piProcesses(bridge);
 		const settings = processSettings(pid);
-		assert.equal(settings.ANTHROPIC_API_KEY, undefined);
-		assert.equal(settings.GEMINI_API_KEY, undefined);
+		for (const name of ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"]) assert.equal(settings[name], undefined, name);
 		assert.ok(!Object.values(settings).includes(PROXY_REAL_KEY), "the real key isn't anywhere in Pi's settings");
 		assert.match(settings.JS_RUN_TOKEN, /^[a-f0-9]{64}$/);
 		assert.equal(settings.PI_OFFLINE, "1");
@@ -207,7 +206,7 @@ test("during a run, real Pi holds no model key, and its own settings folder poin
 		assert.equal(path.dirname(folder), path.join(bridge.root, "pi-runs"));
 		const models = JSON.parse(readFileSync(path.join(folder, "models.json"), "utf8"));
 		const gateway = `http://127.0.0.1:${bridge.port + 1}`;
-		assert.deepEqual(models, { providers: { anthropic: { baseUrl: `${gateway}/model/anthropic`, apiKey: "$JS_RUN_TOKEN" }, google: { baseUrl: `${gateway}/model/google`, apiKey: "$JS_RUN_TOKEN" } } });
+		assert.deepEqual(models, { providers: Object.fromEntries(["anthropic", "google", "openai"].map((provider) => [provider, { baseUrl: `${gateway}/model/${provider}`, apiKey: "$JS_RUN_TOKEN" }])) });
 		// Pi creates an empty auth.json when it starts. It must hold no stored key, which would outrank the token.
 		const auth = existsSync(path.join(folder, "auth.json")) ? JSON.parse(readFileSync(path.join(folder, "auth.json"), "utf8")) : {};
 		assert.deepEqual(auth, {});
@@ -284,7 +283,7 @@ test("with Gemini, real Pi holds no model key, its settings point at the proxy, 
 // The heading's "**" is split across pieces on purpose, as a model's stream can split it.
 const SCRIPTED_THINKING = ["**Analyzing the", " Plaint Question*", "*\n\nThe user asks what a plaint is under Sri Lankan civil procedure."];
 
-for (const [provider, settings] of [["Claude", {}], ["Gemini", GEMINI_SETTINGS]]) {
+for (const [provider, settings] of [["Claude", {}], ["Gemini", GEMINI_SETTINGS], ["GPT", GPT_SETTINGS]]) {
 	test(`with JS_THINKING_DISPLAY=model, the Thoughts box shows only real Pi's ${provider} thinking, and the answer stays clean`, async () => {
 		const own = await startFakeModel();
 		const thinkingBridge = await startBridgeWithFakeModel(own.url, { environment: { ...settings, JS_THINKING_DISPLAY: "model" } });

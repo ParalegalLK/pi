@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { send, startBridgeWithFakeModel, TEST_MODEL } from "./fake-model/bridge.mjs";
+import { GPT_SETTINGS, GPT_TEST_MODEL, send, startBridgeWithFakeModel, TEST_MODEL } from "./fake-model/bridge.mjs";
 import { startFakeModel } from "./fake-model/server.mjs";
 
 // The test bridge's LibreChat user, and a reply ID like the one LibreChat sends for {{LIBRECHAT_BODY_MESSAGEID}}.
@@ -57,8 +57,8 @@ async function waitUntil(check, withinMs, label) {
 }
 
 // The bridge writes a record in the background, just after the answer, so this waits for it.
-async function recordsWhere(match, label) {
-	const directory = path.join(bridge.root, "usage-spool");
+async function recordsWhere(match, label, from = bridge) {
+	const directory = path.join(from.root, "usage-spool");
 	const deadline = Date.now() + 10_000;
 	while (Date.now() < deadline) {
 		const records = [];
@@ -69,7 +69,7 @@ async function recordsWhere(match, label) {
 		if (found.length) return found;
 		await delay(50);
 	}
-	assert.fail(`No usage record for ${label}. The bridge's log ends: ${bridge.log.slice(-3000)}`);
+	assert.fail(`No usage record for ${label}. The bridge's log ends: ${from.log.slice(-3000)}`);
 }
 
 // The fake model's calls. Each reports 1 input token and 1 output token, the way Anthropic counts them.
@@ -144,4 +144,23 @@ test("a stopped run is recorded as stopped, with the model calls Pi had made", a
 	assert.equal(records[0].status, "stopped");
 	assert.equal(records[0].error_type, undefined);
 	assert.ok(records[0].totals.input >= 1, "the finished call's tokens are kept");
+});
+
+test("a GPT answer is recorded with its cached tokens, its thinking and its cost, and LibreChat's meter gets the same", async () => {
+	const gpt = await startBridgeWithFakeModel(fake.url, { environment: { ...GPT_SETTINGS, USAGE_MONGO_URI: "", USAGE_SPOOL_DIR: "", JS_ALLOWED_MODELS: "" } });
+	try {
+		// OpenAI counts the cached tokens as part of the input, and the thinking as part of the output.
+		fake.script([{ thinking: "Planning.", text: "FAKE: A plaint starts a civil action.", usage: { input_tokens: 1200, output_tokens: 50, total_tokens: 1250, input_tokens_details: { cached_tokens: 1000 }, output_tokens_details: { reasoning_tokens: 30 } } }]);
+		const response = await send(gpt, newChat(), "What is a plaint?");
+		const body = await response.json();
+		assert.equal(response.status, 200, JSON.stringify(body));
+		assert.equal(fake.requests.length, 1);
+		assert.deepEqual(body.usage, { prompt_tokens: 1200, completion_tokens: 50, total_tokens: 1250, prompt_tokens_details: { cached_tokens: 1000 }, completion_tokens_details: { reasoning_tokens: 30 } });
+		const [record] = await recordsWhere((event) => event.request_id === body.id, body.id, gpt);
+		// GPT-6.1 Sol costs $2 for a million new input tokens, $0.10 for cached ones and $10 for output.
+		assert.deepEqual(record.models, [{ provider: "openai", model: GPT_TEST_MODEL, reported_models: [], calls: 1, input: 200, cached_input: 1000, cache_write: 0, output: 50, thinking: 30, cost_estimate_usd: 0.001 }]);
+		assert.deepEqual(record.totals, { calls: 1, input: 200, cached_input: 1000, cache_write: 0, output: 50, thinking: 30 });
+	} finally {
+		await gpt.close();
+	}
 });

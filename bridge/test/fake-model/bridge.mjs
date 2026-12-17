@@ -1,5 +1,5 @@
 // Test only: starts the real bridge, which starts real Pi. Pi calls the bridge's model proxy with its run
-// token, and the proxy calls a fake model instead of Anthropic, with a stand-in for the real key.
+// token, and the proxy calls a fake model instead of the real one, with a stand-in for the real key.
 import { spawn } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -9,12 +9,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const serverPath = fileURLToPath(new URL("../../server/openai.mjs", import.meta.url));
-// Stands in for the real Anthropic key, which only the bridge's model proxy holds.
+// Stands in for a provider's real key, which only the bridge's model proxy holds.
 export const PROXY_REAL_KEY = "real-key-for-tests";
 export const TEST_MODEL = "claude-sonnet-5-5";
 export const GEMINI_TEST_MODEL = "gemini-3.8-flash";
 // The settings that run the test bridge with Gemini instead of Claude (P3.17).
 export const GEMINI_SETTINGS = { PI_PROVIDER: "google", PI_MODEL: GEMINI_TEST_MODEL, GEMINI_API_KEY: PROXY_REAL_KEY, ANTHROPIC_API_KEY: "" };
+export const GPT_TEST_MODEL = "gpt-6.1-sol";
+// And with GPT.
+export const GPT_SETTINGS = { PI_PROVIDER: "openai", PI_MODEL: GPT_TEST_MODEL, OPENAI_API_KEY: PROXY_REAL_KEY, ANTHROPIC_API_KEY: "" };
 const API_KEY = "test-junior-silva-key";
 const USER = "aaaaaaaaaaaaaaaaaaaaaa40";
 const IDENTITY_SECRET = "test-identity-secret";
@@ -26,7 +29,8 @@ export async function startBridgeWithFakeModel(fakeModelUrl, { environment: over
 	await mkdir(agentDir, { recursive: true });
 	// Cache warming would make extra model calls in the background.
 	await writeFile(path.join(agentDir, "settings.json"), `${JSON.stringify({ cacheWarming: "off" })}\n`);
-	const port = 20000 + Math.floor(Math.random() * 20000);
+	// Below 32768, where Linux takes the ports for outgoing connections from. One of those could be in use.
+	const port = 20000 + Math.floor(Math.random() * 12000);
 	const environment = {
 		...process.env,
 		JUNIOR_SILVA_API_KEY: API_KEY,
@@ -56,7 +60,11 @@ export async function startBridgeWithFakeModel(fakeModelUrl, { environment: over
 	const bridge = { port, root, child, log: "" };
 	child.stderr.on("data", (chunk) => { bridge.log += chunk; });
 	await new Promise((resolve, reject) => {
-		const timer = setTimeout(() => reject(new Error("The bridge did not start in time")), 15_000);
+		const timer = setTimeout(() => {
+			// Left running, it would keep the whole test run from ending.
+			child.kill("SIGKILL");
+			reject(new Error(`The bridge did not start in time: ${bridge.log}`));
+		}, 15_000);
 		child.stdout.on("data", (chunk) => {
 			bridge.log += chunk;
 			if (String(chunk).includes("listening")) {

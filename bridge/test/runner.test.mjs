@@ -171,7 +171,7 @@ test("a bad field is refused before Docker is touched", async (t) => {
 		{ runToken: "short" },
 		{ runToken: undefined },
 		{ provider: undefined },
-		{ provider: "openai" },
+		{ provider: "mistral" },
 		{ model: "a b" },
 		{ thinking: "huge" },
 		{ prompt: "" },

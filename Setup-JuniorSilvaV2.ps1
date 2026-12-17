@@ -42,7 +42,7 @@ if (-not (Test-Path -LiteralPath '.env')) {
 
 $pairs = Read-EnvironmentFile
 $provider = if ($pairs['PI_PROVIDER']) { $pairs['PI_PROVIDER'] } else { 'google' }
-$providerKey = if ($provider -eq 'anthropic') { 'ANTHROPIC_API_KEY' } elseif ($provider -eq 'google') { 'GEMINI_API_KEY' } else { $null }
+$providerKey = if ($provider -eq 'anthropic') { 'ANTHROPIC_API_KEY' } elseif ($provider -eq 'google') { 'GEMINI_API_KEY' } elseif ($provider -eq 'openai') { 'OPENAI_API_KEY' } else { $null }
 if (-not $providerKey) { throw "Unsupported PI_PROVIDER '$provider'. Configure a supported provider and its key in .env." }
 if (-not (Has-ConfiguredValue $pairs $providerKey)) { throw "Set $providerKey in .env before starting Pi." }
 

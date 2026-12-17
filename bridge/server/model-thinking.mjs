@@ -4,8 +4,8 @@
 //
 // Pi gives every provider's thinking as the same events, so one writer serves every model: a
 // message_update whose assistantMessageEvent is thinking_start, then thinking_delta pieces, then
-// thinking_end. That's Gemini's thought summaries and Claude's summarized thinking. Neither provider
-// returns the raw chain of thought, and a redacted block has no pieces, so it writes nothing.
+// thinking_end. That's Gemini's thought summaries, Claude's summarized thinking and GPT's reasoning summaries. No
+// provider returns the raw chain of thought, and a redacted block has no pieces, so it writes nothing.
 //
 // It also keeps the browser's page live. LibreChat drops the bridge's ": keep-alive" comments, so during a
 // long quiet step, such as a translation check, the browser got nothing for minutes, and its page could

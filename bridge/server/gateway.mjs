@@ -16,14 +16,22 @@ const ANTHROPIC_ROUTES = new Set(["/model/anthropic/v1/messages", "/model/anthro
 // Pi's Gemini client calls <baseUrl>/models/<model>:streamGenerateContent?alt=sse, with baseUrl ending in
 // /model/google. Gemini's other methods, such as generateContent, countTokens and files, aren't routed.
 const GOOGLE_ROUTE = /^\/model\/google\/models\/([A-Za-z0-9._-]{1,128}):streamGenerateContent\?alt=sse$/;
-// The header each provider's client sends its key in. Pi sends its run token there.
-const KEY_HEADERS = { anthropic: "x-api-key", google: "x-goog-api-key" };
+// Pi's GPT client calls <baseUrl>/responses, with baseUrl ending in /model/openai. OpenAI's other routes, such as
+// chat completions, files and stored answers, aren't routed.
+const OPENAI_ROUTE = "/model/openai/responses";
+// Where each provider's client sends its key. Pi sends its run token there.
+const KEY_SENT_BY = {
+	anthropic: (req) => String(req.headers["x-api-key"] || ""),
+	google: (req) => String(req.headers["x-goog-api-key"] || ""),
+	openai: bearerToken,
+};
 
 // The model call a request is for, with its provider, or undefined. Which provider a run may call is decided
-// by its run token (P3.18): the other provider's route is closed to it.
+// by its run token (P3.18): the other providers' routes are closed to it.
 export function modelCallRoute(method, url) {
 	if (method !== "POST") return undefined;
 	if (ANTHROPIC_ROUTES.has(url)) return { provider: "anthropic" };
+	if (url === OPENAI_ROUTE) return { provider: "openai" };
 	const match = GOOGLE_ROUTE.exec(String(url));
 	return match ? { provider: "google", pathModel: match[1] } : undefined;
 }
@@ -79,10 +87,10 @@ export function startGateway({ port = GATEWAY_PORT, host = GATEWAY_HOST, dispatc
 			if (!modelCall && (req.method !== "POST" || req.url !== "/internal/mcp")) return reply(res, 404, { error: "Not found" });
 			const provider = modelCall?.provider;
 			// Pi sends its run token as a bearer token to the tools, and as the API key to the model.
-			const token = modelCall ? String(req.headers[KEY_HEADERS[provider]] || "") : bearerToken(req);
+			const token = modelCall ? KEY_SENT_BY[provider](req) : bearerToken(req);
 			const run = runForToken(token, req.socket.remoteAddress);
 			if (!run) return modelCall ? providerError(provider, res, 401, "authentication_error", "A valid run token is required") : reply(res, 401, { error: "A valid run token is required" });
-			// A run may call only the provider it was started with. The other provider's route is closed to it.
+			// A run may call only the provider it was started with. The other providers' routes are closed to it.
 			if (modelCall && run.model?.provider !== provider) return providerError(provider, res, 404, "not_found_error", "Not found");
 			const running = callsRunning.get(token) ?? 0;
 			if (running >= MAX_CALLS_AT_ONCE) return modelCall ? providerError(provider, res, 429, "rate_limit_error", "Too many calls at once") : reply(res, 429, { error: "Too many tool calls at once" });

@@ -44,10 +44,11 @@ function describe(model) {
 // the default is the only model, as before P3.18.
 export function loadModelChoices(settings = process.env) {
 	const read = (name) => String(settings[settingName(name)] ?? "").trim();
+	const providers = Object.keys(MODEL_PROVIDERS);
 	const listName = settingName("JS_ALLOWED_MODELS");
 	const defaultProvider = read("PI_PROVIDER") || "anthropic";
 	if (!Object.hasOwn(MODEL_PROVIDERS, defaultProvider)) {
-		throw new Error(`PI_PROVIDER must be ${Object.keys(MODEL_PROVIDERS).join(" or ")}. Pi's model calls go through the bridge's model proxy, which has no route for other providers.`);
+		throw new Error(`PI_PROVIDER must be ${providers.slice(0, -1).join(", ")} or ${providers.at(-1)}. Pi's model calls go through the bridge's model proxy, which has no route for other providers.`);
 	}
 	const defaultId = read("PI_MODEL");
 	if (!defaultId) throw new Error("PI_MODEL is not configured in .env");
@@ -60,12 +61,15 @@ export function loadModelChoices(settings = process.env) {
 		if (!match) throw new Error(`${listName} has "${key}", which isn't a provider/model pair such as google/gemini-3.8-flash.`);
 		const [, provider, id] = match;
 		if (!Object.hasOwn(MODEL_PROVIDERS, provider)) {
-			throw new Error(`${listName} has ${key}, but the model proxy has no route for ${provider}. It has routes for ${Object.keys(MODEL_PROVIDERS).join(" and ")}.`);
+			throw new Error(`${listName} has ${key}, but the model proxy has no route for ${provider}. It has routes for ${providers.slice(0, -1).join(", ")} and ${providers.at(-1)}.`);
 		}
 		const keySetting = MODEL_PROVIDERS[provider].keySetting;
 		if (!read(keySetting)) throw new Error(`${keySetting} is not configured in .env. ${key} needs it.`);
 		const model = catalogModel(provider, id);
 		if (!model) throw new Error(`${key} isn't in Pi's model catalog in this image, so Pi can't use it.`);
+		// The proxy's route for OpenAI is the Responses API, which Pi uses for all of OpenAI's models today. A later
+		// Pi could call one another way, and then it's better to say so here than in the middle of a chat.
+		if (provider === "openai" && model.api !== "openai-responses") throw new Error(`${key} is a model Pi calls through another OpenAI API, which the model proxy has no route for.`);
 		models.set(key, describe(model));
 	}
 	if (!models.has(defaultKey)) throw new Error(`PI_PROVIDER and PI_MODEL (${defaultKey}) are the default model, so ${listName} must include them.`);

@@ -206,6 +206,7 @@ test("a model call is each provider's own route, and Gemini's only for its strea
 	assert.deepEqual(modelCallRoute("POST", "/model/anthropic/v1/messages?beta=true"), { provider: "anthropic" });
 	assert.deepEqual(modelCallRoute("POST", "/model/anthropic/v1/messages"), { provider: "anthropic" });
 	assert.deepEqual(modelCallRoute("POST", gemini), { provider: "google", pathModel: "gemini-3.8-flash" });
+	assert.deepEqual(modelCallRoute("POST", "/model/openai/responses"), { provider: "openai" });
 	const closed = [
 		["GET", gemini],
 		["GET", "/model/anthropic/v1/messages"],
@@ -215,7 +216,9 @@ test("a model call is each provider's own route, and Gemini's only for its strea
 		["POST", "/model/google/models/gemini-3.8-flash:streamGenerateContent?alt=sse&key=x"],
 		["POST", "/model/google/models/a/b:streamGenerateContent?alt=sse"],
 		["POST", "/model/google/files"],
+		["GET", "/model/openai/responses"],
 		["POST", "/model/openai/v1/chat/completions"],
+		["POST", "/model/mistral/v1/chat/completions"],
 	];
 	for (const [method, url] of closed) assert.equal(modelCallRoute(method, url), undefined, `${method} ${url}`);
 });

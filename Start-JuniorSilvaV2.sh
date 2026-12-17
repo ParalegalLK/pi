@@ -24,6 +24,7 @@ env_value() {
 
 export GEMINI_API_KEY="$(env_value GEMINI_API_KEY)"
 export ANTHROPIC_API_KEY="$(env_value ANTHROPIC_API_KEY)"
+export OPENAI_API_KEY="$(env_value OPENAI_API_KEY)"
 
 workspace_root="$(env_value JUNIOR_SILVA_WORKSPACE_ROOT)"
 if [[ -z "$workspace_root" ]]; then

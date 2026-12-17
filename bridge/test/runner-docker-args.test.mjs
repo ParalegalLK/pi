@@ -46,10 +46,12 @@ test("the run token only ever comes from the environment, never as a value on th
 	assert.ok(!args.some((arg) => /JS_RUN_TOKEN=/.test(arg)));
 });
 
-test("Pi gets the provider the bridge names: Gemini runs the same way as Claude", () => {
-	const args = piRunArgs({ ...RUN, provider: "google", model: "gemini-3.8-flash" }, SETTINGS);
-	assert.deepEqual(args.slice(-4), ["--provider", "google", "--model", "gemini-3.8-flash"]);
-	assert.deepEqual(args.slice(0, -4), piRunArgs(RUN, SETTINGS).slice(0, -4));
+test("Pi gets the provider the bridge names: Gemini and GPT run the same way as Claude", () => {
+	for (const [provider, model] of [["google", "gemini-3.8-flash"], ["openai", "gpt-6.1-sol"]]) {
+		const args = piRunArgs({ ...RUN, provider, model }, SETTINGS);
+		assert.deepEqual(args.slice(-4), ["--provider", provider, "--model", model]);
+		assert.deepEqual(args.slice(0, -4), piRunArgs(RUN, SETTINGS).slice(0, -4));
+	}
 });
 
 test("a thinking level is passed on only when one is set", () => {
@@ -80,7 +82,7 @@ test("each bad input is refused, so nothing unchecked reaches Docker", () => {
 		[{ ...RUN, slot: 1.5 }, SETTINGS],
 		[{ ...RUN, slot: "1" }, SETTINGS],
 		[{ ...RUN, provider: undefined }, SETTINGS],
-		[{ ...RUN, provider: "openai" }, SETTINGS],
+		[{ ...RUN, provider: "mistral" }, SETTINGS],
 		[{ ...RUN, provider: "google --privileged" }, SETTINGS],
 		[{ ...RUN, model: "claude --privileged" }, SETTINGS],
 		[{ ...RUN, model: "" }, SETTINGS],
