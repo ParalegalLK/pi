@@ -5,7 +5,7 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$script_dir"
 
 if [[ ! -f .env ]]; then
-  echo "Missing .env. Copy .env.example to .env, add the required provider key, then run Setup-JuniorSilvaV2 or this launcher again." >&2
+  echo "Missing .env. Copy agents/junior-silva/.env.example to .env, add the required provider key, then run Setup-JuniorSilvaV2 or this launcher again." >&2
   exit 1
 fi
 

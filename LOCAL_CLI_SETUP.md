@@ -67,14 +67,14 @@ Copy the safe template. It has public/default settings and empty placeholders on
 ### Windows
 
 ```powershell
-Copy-Item .env.example .env
+Copy-Item agents/junior-silva/.env.example .env
 notepad .env
 ```
 
 ### Linux/WSL
 
 ```bash
-cp .env.example .env
+cp agents/junior-silva/.env.example .env
 nano .env
 ```
 
@@ -121,7 +121,7 @@ RAG should be treated as a core configuration item for a capable Sri Lankan lega
 
 `WEB_SCRAPER_*` and `WEB_RERANKER_*` are reserved configuration today: the active public-search adapter calls Serper only. Firecrawl and Jina are not currently fallbacks, so those values may remain disabled.
 
-Never commit `.env`. It is ignored by Git. Do not put a credential in `LOCAL_CLI_SETUP.md`, `.env.example`, source code, screenshots, chat prompts, or an artifact.
+Never commit `.env` or a copy of it. Git ignores every file named `.env*` or `*.env`, apart from the examples. Do not put a credential in `LOCAL_CLI_SETUP.md`, `.env.example`, source code, screenshots, chat prompts, or an artifact.
 
 ### Drafter knowledge base directory
 
@@ -312,7 +312,7 @@ Do not expose a private RAG service, Pi endpoint, or artifact download route dir
 
 | Symptom | Check |
 | --- | --- |
-| `Missing .env` | Copy `.env.example` to `.env`, then add the selected provider key. |
+| `Missing .env` | Copy `agents/junior-silva/.env.example` to `.env`, then add the selected provider key. |
 | Provider authentication error | Confirm `PI_PROVIDER`, `PI_MODEL`, and its matching API key are consistent. |
 | RAG tool cannot connect | Native: check `RAG_BASE_URL` from the host. Docker: set `JUNIOR_SILVA_DOCKER_RAG_BASE_URL` to an address reachable inside the container. |
 | Docker Compose reports a missing external network | Run the setup script in Docker mode, or create the named network shown in `.env`. |

@@ -12,8 +12,11 @@ packages/ai/src/providers/data/
 packages/ai/src/providers/.model-generation-*/
 *.cpuprofile
 
-# Environment
-.env
+# Environment. Every file with real settings is ignored, copies and backups included. Only the example files,
+# agents/<agent>/.env.example, belong in Git.
+.env*
+*.env
+!.env.example
 bridge/artifacts/
 bridge/uploads/
 bridge/sessions/

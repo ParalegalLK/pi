@@ -57,7 +57,8 @@ def search(read):
 with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as archive:
     for member in archive:
         name = member.name.removeprefix("./").removeprefix("/")
-        if re.search(r"(^|/)\.env(\.[^/]+)?$", name) and not name.endswith(".env.example"):
+        # A file with real settings, or a copy of one, such as .env.backup or live.env.
+        if re.search(r"(^|/)(\.env[^/]*|[^/]+\.env)$", name) and not name.endswith("/.env.example"):
             env_files.append(name)
         if name.startswith(("app/bridge/", "app/agents/")) and member.isfile() and name not in ALLOWED_CODE and not AGENT_EXTENSION.match(name):
             bridge_code.append(name)

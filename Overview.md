@@ -76,6 +76,7 @@ pi/
 │   └── mcp.json                             registers the local direct MCP server
 ├── agents/                                  one folder per agent; AGENT in .env picks it
 │   └── junior-silva/
+│       ├── .env.example                     safe configuration template: names and notes, no secrets
 │       ├── profile.mjs                      its names and texts, which the shared code in bridge/ reads
 │       ├── extensions/
 │       │   ├── junior-silva-legal-context.ts    scope, greeting/refusal, Colombo time,
@@ -151,8 +152,7 @@ pi/
 │       ├── isolation/                       the isolation check's probe, attack model and image scan (scripts/js-isolation-check.sh)
 │       └── fixtures/                        non-sensitive test fixtures
 ├── .dockerignore                            keeps secrets/runtime data out of Docker context
-├── .env                                     local/server secrets; ignored by Git
-├── .env.example                             safe configuration template
+├── .env                                     local/server secrets; ignored by Git, like every copy of it
 ├── .gitignore                               excludes secrets, sessions, uploads and artifacts
 ├── Dockerfile                               the bridge, runner and Pi sandbox images, for the agent that AGENT names
 ├── docker-compose.yml                       opens the Compose file of the agent that AGENT names
@@ -262,7 +262,7 @@ That is functional but it is a material deployment boundary: the legal-scope ext
 
 ## Configuration and data paths
 
-.env is loaded by core/environment.mjs and must never be committed. .env.example is the authoritative safe list of expected variables.
+.env is loaded by core/environment.mjs and must never be committed. agents/junior-silva/.env.example is the authoritative safe list of expected variables.
 
 | Group | Examples | Purpose |
 | --- | --- | --- |

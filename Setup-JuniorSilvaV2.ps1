@@ -34,8 +34,8 @@ function Has-ConfiguredValue($Pairs, [string]$Name) {
 Require-Command git 'Install Git, then reopen PowerShell.'
 
 if (-not (Test-Path -LiteralPath '.env')) {
-    Copy-Item -LiteralPath '.env.example' -Destination '.env'
-    Write-Host 'Created .env from .env.example.'
+    Copy-Item -LiteralPath 'agents/junior-silva/.env.example' -Destination '.env'
+    Write-Host 'Created .env from agents/junior-silva/.env.example.'
     Write-Host 'Add a provider key and authorised service credentials to .env, then run this command again.'
     exit 0
 }

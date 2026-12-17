@@ -1,5 +1,7 @@
 .git
-**/.env
+# Files with real settings, copies and backups included. The example files aren't needed in an image either.
+**/.env*
+**/*.env
 **/node_modules
 **/__pycache__
 **/*.pyc

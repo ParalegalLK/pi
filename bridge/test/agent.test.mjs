@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -91,6 +91,21 @@ test("the profile's names and numbers have the form Docker and the gateway need"
 test("every tool has the code that runs it, and the other way round", async () => {
 	const { handlers, tools } = await import(path.join(agentFolder, "tools", "index.mjs"));
 	assert.deepEqual(tools.map((tool) => tool.name).sort(), [...handlers.keys()].sort());
+});
+
+// The example isn't in the bridge image: no file named like a settings file is (.dockerignore).
+const example = path.join(agentFolder, ".env.example");
+const NEEDS_EXAMPLE = { skip: existsSync(example) ? false : "the bridge image doesn't hold the example settings" };
+
+test("the example settings are for this agent, set nothing twice, and hold no secret", NEEDS_EXAMPLE, async () => {
+	const lines = (await readFile(example, "utf8")).split(/\r?\n/).filter((line) => line.trim() && !line.startsWith("#"));
+	const settings = lines.map((line) => /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line)?.slice(1) ?? assert.fail(`not a setting: ${line.split("=")[0]}`));
+	const names = settings.map(([name]) => name);
+	assert.deepEqual(names.filter((name, index) => names.indexOf(name) !== index), [], "a setting is there twice");
+	assert.equal(new Map(settings).get("AGENT"), path.basename(agentFolder));
+	// Only the names in the message: a value here could be a real key.
+	const filled = settings.filter(([name, value]) => /KEY|SECRET|TOKEN|PASSWORD|_URI$/.test(name) && value.trim()).map(([name]) => name);
+	assert.deepEqual(filled, [], "these must be empty in an example");
 });
 
 // How an agent whose .env uses other names than Junior Silva's would describe them.

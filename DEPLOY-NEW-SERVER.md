@@ -114,13 +114,13 @@ docker network create rag-chat-server_default
 ## 7. Settings: `.env` (changes)
 
 ```bash
-cp .env.example .env
+cp agents/junior-silva/.env.example .env
 chmod 600 .env
 for i in 1 2 3 4; do openssl rand -hex 32; done
 ```
 
 - **The last command** prints 4 new random secrets. Paste them straight into `.env` with an editor (`nano .env`), and nowhere else.
-- **Fill in these settings.** `.env.example` explains each one.
+- **Fill in these settings.** `agents/junior-silva/.env.example` explains each one.
 
 | Setting | What to put |
 |---|---|
