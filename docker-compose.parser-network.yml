@@ -1,19 +1,9 @@
-# Optional: joins Junior Silva's bridge to the document parser's private Docker network, so document_read
-# and the reviewer reach it at JUNIOR_SILVA_PARSER_URL (http://document-parser:8008/). The parser
-# (ParalegalLK/document-parser) runs on this host with no published port. Only the bridge joins this
-# network: the runner and Pi's sandboxes never do, and the isolation check probes it.
-# Start the parser first, because this network must already exist. To use this file with every compose
-# command (the isolation check included), set in .env:
+# Optional: joins the agent's bridge to the document parser's private Docker network, so it reaches the parser at
+# http://document-parser:8008/. That address goes in JUNIOR_SILVA_PARSER_URL or DESARAM_PARSER_URL. The parser
+# (ParalegalLK/document-parser) runs on this host with no published port. Only the bridge joins this network: the
+# runner and Pi's sandboxes never do, and the isolation check probes it.
+# Start the parser first, because this network must already exist. To use this file with every compose command
+# (the isolation check included), set in .env:
 #   COMPOSE_FILE=docker-compose.yml:docker-compose.parser-network.yml
-services:
-  junior-silva-v2:
-    networks:
-      - librechat
-      - rag
-      - js-control
-      - document-parser
-
-networks:
-  document-parser:
-    external: true
-    name: ${DOCUMENT_PARSER_NETWORK:-document-parser-network}
+include:
+  - docker-compose.parser-network.${AGENT:?Set AGENT in .env}.yml
