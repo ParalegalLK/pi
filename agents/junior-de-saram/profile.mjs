@@ -27,10 +27,11 @@ export default {
 		description: "De Saram firm research, direct indexed source retrieval, private drafting precedents, public search, data calculations and completed document publication/previews.",
 		info: { name: "de-saram-legal", version: "0.2.0" },
 	},
-	extensions: [],
-	extensionFiles: [],
-	skills: [],
-	builtInExtensions: [],
+	// The first one holds his instructions.
+	extensions: ["junior-de-saram-context.ts", "junior-de-saram-scope-guard.ts", "de-saram-delivery.ts"],
+	extensionFiles: ["core/tool-safety.mjs", "core/citations.mjs", "core/source-citations.mjs", "core/preview-delivery.mjs"],
+	skills: ["de-saram-legal-final-answer", "de-saram-source-retrieval", "de-saram-legal-drafting", "de-saram-legal-review", "pdf", "pptx", "xlsx", "docx"],
+	builtInExtensions: ["mcp"],
 	software: {
 		pi: {
 			apt: ["ghostscript", "fonts-dejavu", "fonts-liberation", "fonts-noto-core"],
