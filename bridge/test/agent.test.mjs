@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -41,12 +42,38 @@ test("the bridge doesn't start without a valid AGENT", () => {
 	}
 });
 
-test("the profile names the extensions that are there, and Pi's start-up script loads the same ones in the same order", async (t) => {
+test("the profile names every extension in the agent's folder", async () => {
 	const files = (await readdir(path.join(agentFolder, "extensions"))).sort();
 	assert.deepEqual([...agent.extensions, ...agent.cliExtensions].sort(), files);
-	const script = await readFile(path.join(projectRoot, "deploy", "pi-entrypoint.sh"), "utf8").catch(() => undefined);
-	if (script === undefined) return t.skip("the bridge image doesn't hold the start-up script");
-	assert.deepEqual([...script.matchAll(/--extension "\$EXTENSIONS\/([^"]+)"/g)].map((match) => match[1]), agent.extensions);
+});
+
+// deploy/ isn't in the bridge image.
+const agentFiles = path.join(projectRoot, "deploy", "agent-files.mjs");
+const NEEDS_DEPLOY = { skip: existsSync(agentFiles) ? false : "the bridge image doesn't hold deploy/" };
+
+test("each image gets only its own part of the agent's folder", NEEDS_DEPLOY, async (t) => {
+	const out = await agentsFolder(t, []);
+	const name = path.basename(agentFolder);
+	const result = spawnSync(process.execPath, [agentFiles, out], { encoding: "utf8", timeout: 20_000 });
+	assert.equal(result.status, 0, result.stderr);
+	const list = async (folder) => (await readdir(path.join(out, folder), { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => path.relative(path.join(out, folder), path.join(entry.parentPath, entry.name))).sort();
+	assert.deepEqual(await list("runner"), [`agents/${name}/profile.mjs`]);
+	assert.equal((await list("bridge")).length, (await readdir(agentFolder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).length);
+	const pi = await list("pi");
+	assert.deepEqual(pi.filter((file) => !file.startsWith(".agents/skills/")), [...agent.extensions.map((file) => `agents/${name}/extensions/${file}`), "deploy/agent-settings.sh"].sort());
+
+	const settings = spawnSync("bash", ["-c", `source "$1"; printf '%s\\n' "$AGENT_NETWORK" "$AGENT_WORKSPACE_SETTING" "\${AGENT_EXTENSIONS[@]}"`, "-", path.join(out, "pi", "deploy", "agent-settings.sh")], { encoding: "utf8" });
+	assert.deepEqual(settings.stdout.trim().split("\n"), [agent.sandbox.network, settingName("JUNIOR_SILVA_WORKSPACE_ROOT"), ...agent.extensions.map((file) => `/app/agents/${name}/extensions/${file}`)]);
+});
+
+test("the images can't be built for a missing or unknown agent", NEEDS_DEPLOY, async (t) => {
+	const out = await agentsFolder(t, []);
+	for (const [AGENT, message] of [["", /AGENT is not configured/], ["junior-nobody", /there is no such agent here/]]) {
+		const result = spawnSync(process.execPath, [agentFiles, out], { env: { ...process.env, AGENT }, encoding: "utf8", timeout: 20_000 });
+		assert.equal(result.status, 1, result.stderr);
+		assert.match(result.stderr, message);
+	}
+	assert.deepEqual(await readdir(out), [], "nothing was prepared");
 });
 
 test("the profile's names and numbers have the form Docker and the gateway need", () => {

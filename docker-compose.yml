@@ -1,6 +1,9 @@
 services:
   junior-silva-v2:
-    build: .
+    build:
+      context: .
+      args: &agent
+        AGENT: ${AGENT:?Set AGENT in .env}
     image: junior-silva-v2:local
     container_name: junior-silva-v2
     restart: unless-stopped
@@ -73,6 +76,7 @@ services:
     build:
       context: .
       target: runner
+      args: *agent
     image: junior-silva-runner:local
     container_name: junior-silva-runner
     restart: unless-stopped
@@ -111,6 +115,7 @@ services:
     build:
       context: .
       target: pi-sandbox
+      args: *agent
     image: junior-silva-pi:local
 
 networks:

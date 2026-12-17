@@ -40,7 +40,7 @@ export default {
 		instructions: "Independent specialist tools for Sri Lankan legal research, source-anchored native document review, native legal drafting, translation, and legal artifacts. Select tools from their capability descriptions; no fixed workflow is imposed.",
 	},
 	// The Pi extensions in extensions/, in the order Pi loads them. Their texts make up the system prompt, so
-	// the order matters. deploy/pi-entrypoint.sh names the same four for the Pi sandbox.
+	// the order matters. Only these go into the Pi sandbox image (deploy/agent-files.mjs).
 	extensions: [
 		"junior-silva-legal-context.ts",
 		"junior-silva-scope-guard.ts",

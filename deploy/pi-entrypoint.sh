@@ -5,21 +5,31 @@
 #
 # Settings, all passed by the runner:
 #   JS_RUN_TOKEN    this run's token, 64 hex characters. Pi sends it to the bridge as its key.
-#   JS_GATEWAY_URL  the bridge on this container's own network: http://10.89.<slot>.2:<port>
+#   JS_GATEWAY_URL  the bridge on this container's own network, such as http://10.89.<slot>.2:<port>
 #   JS_CHAT_ROOT    this chat's folder, /data/users/<user>/chats/<chat>, with its 4 folders mounted
 #   JS_REQUEST_ID   this message's ID: chatcmpl-<uuid>
+# What depends on the agent comes from deploy/agent-settings.sh, which is written when the image is built.
 # If anything is wrong, it stops with exit code 64 before Pi starts. It never prints the token.
 set -euo pipefail
 
 SETTINGS=/run/pi-agent
 SEED=/app/deploy/pi-agent-seed
 PI_CLI=/app/packages/coding-agent/dist/bundle/cli.js
-EXTENSIONS=/app/agents/junior-silva/extensions
 
 refuse() {
 	echo "pi-entrypoint: $1. Pi was not started." >&2
 	exit 64
 }
+
+[[ -r /app/deploy/agent-settings.sh ]] || refuse "the agent's settings are missing from the image"
+source /app/deploy/agent-settings.sh
+# The extensions hold the agent's instructions and its scope guard, so Pi never starts without them.
+((${#AGENT_EXTENSIONS[@]} > 0)) || refuse "the agent's settings name no extensions"
+extension_arguments=()
+for extension in "${AGENT_EXTENSIONS[@]}"; do
+	[[ -r "$extension" ]] || refuse "the extension ${extension##*/} is missing from the image"
+	extension_arguments+=(--extension "$extension")
+done
 
 # A folder that is really there, and not a link to somewhere else.
 real_folder() {
@@ -28,12 +38,12 @@ real_folder() {
 
 token_pattern='^[0-9a-f]{64}$'
 octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
-gateway_pattern="^http://10\.89\.${octet}\.2:([0-9]{1,5})$"
+gateway_pattern="^http://${AGENT_NETWORK//./\\.}\.${octet}\.2:([0-9]{1,5})$"
 chat_pattern='^/data/users/[0-9a-f]{32}/chats/[0-9a-f]{32}$'
 request_pattern='^chatcmpl-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
 [[ "${JS_RUN_TOKEN:-}" =~ $token_pattern ]] || refuse "JS_RUN_TOKEN is missing, or isn't a run token"
-[[ "${JS_GATEWAY_URL:-}" =~ $gateway_pattern ]] || refuse "JS_GATEWAY_URL must be http://10.89.<slot>.2:<port>"
+[[ "${JS_GATEWAY_URL:-}" =~ $gateway_pattern ]] || refuse "JS_GATEWAY_URL must be http://$AGENT_NETWORK.<slot>.2:<port>"
 port="${BASH_REMATCH[2]}"
 ((10#$port >= 1 && 10#$port <= 65535)) || refuse "JS_GATEWAY_URL has no valid port"
 [[ "${JS_CHAT_ROOT:-}" =~ $chat_pattern ]] || refuse "JS_CHAT_ROOT must be /data/users/<user>/chats/<chat>"
@@ -70,13 +80,7 @@ mkdir -m 700 "$request"
 
 export PI_CODING_AGENT_DIR="$SETTINGS"
 export PI_CODING_AGENT_SESSION_DIR="$JS_CHAT_ROOT/sessions"
-export JUNIOR_SILVA_WORKSPACE_ROOT="$request"
+export "$AGENT_WORKSPACE_SETTING=$request"
 
-# The 4 hosted extensions, in the order the agent's profile gives (agents/junior-silva/profile.mjs). The runner adds the
-# rest: --mode json --approve --session-id ... --provider ... --model ...
-exec node "$PI_CLI" \
-	--extension "$EXTENSIONS/junior-silva-legal-context.ts" \
-	--extension "$EXTENSIONS/junior-silva-scope-guard.ts" \
-	--extension "$EXTENSIONS/legal-research-citation-delivery.ts" \
-	--extension "$EXTENSIONS/librechat-preview-delivery.ts" \
-	"$@"
+# The runner adds the rest: --mode json --approve --session-id ... --provider ... --model ...
+exec node "$PI_CLI" "${extension_arguments[@]}" "$@"

@@ -154,7 +154,7 @@ pi/
 ├── .env                                     local/server secrets; ignored by Git
 ├── .env.example                             safe configuration template
 ├── .gitignore                               excludes secrets, sessions, uploads and artifacts
-├── Dockerfile                               bridge image, and the Pi sandbox image (target pi-sandbox)
+├── Dockerfile                               the bridge, runner and Pi sandbox images, for the agent that AGENT names
 ├── docker-compose.yml                       the bridge, the runner, and how the Pi image is built
 ├── docker-compose.dev.yml                   developer-only interactive CLI, with no sandbox
 ├── Start-JuniorSilvaV2.ps1                  Windows Pi launcher
@@ -300,6 +300,7 @@ Compose runs two services. The bridge (`junior-silva-v2`) holds the keys and ser
 
 ~~~bash
 cd '/mnt/d/Intern/Work/Junior Silva V2/pi'
+# The images are built for the agent that AGENT names in .env.
 docker compose build                    # the bridge and the runner
 docker compose build junior-silva-pi    # the Pi image, when its files change; the first build is slow
 docker compose up -d

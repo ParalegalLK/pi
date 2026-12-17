@@ -124,7 +124,7 @@ for i in 1 2 3 4; do openssl rand -hex 32; done
 
 | Setting | What to put |
 |---|---|
-| `AGENT` | `junior-silva`. Which agent this server runs: the name of its folder in `agents/` |
+| `AGENT` | `junior-silva`. Which agent this server runs: the name of its folder in `agents/`. The images are built for it, so build them again after changing it |
 | `PI_PROVIDER`, `PI_MODEL`, `PI_THINKING` | The default, used when a message picks nothing: `google`, `gemini-3.8-flash`, `medium` |
 | `JS_ALLOWED_MODELS` | The models users may pick, for example `google/gemini-3.8-flash,anthropic/claude-opus-5-5`. It must include the default. Each model needs its provider's key |
 | `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | From the team. Anthropic only if a Claude model is allowed |
@@ -359,7 +359,7 @@ git log --oneline -1
 docker compose build junior-silva-v2
 docker compose up -d
 ```
-- **If the update changed more than the bridge** (`packages/`, `scripts/`, `agents/`, the `Dockerfile`), rebuild everything instead: `bash setup-junior-silva-v2.sh --mode docker`, in the background as in step 8.
+- **If the update changed more than the bridge** (`packages/`, `scripts/`, `agents/`, `deploy/`, `bridge/runner/`, the `Dockerfile`), rebuild everything instead: `bash setup-junior-silva-v2.sh --mode docker`, in the background as in step 8.
 - **Run the isolation check again** after every update (step 9b).
 
 **Rolling back:**
