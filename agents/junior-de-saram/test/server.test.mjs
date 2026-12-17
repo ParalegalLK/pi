@@ -1,0 +1,221 @@
+// His chat endpoint as LibreChat sees it, with a stand-in for the runner and Pi. Each test queues what Pi answers.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
+import { after, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { inChat, newChat, root } from "./chat.mjs";
+
+const { publishArtifact } = await import("../core/artifacts.mjs");
+const API_KEY = "test-api-key-0123456789";
+const RUNNER_SECRET = "test-runner-secret-0123456789abcdef0123";
+const runs = [];
+const stops = [];
+const queue = [];
+
+// A run stays open until its handler ends it. Stop ends it too, as the real runner does.
+const runner = createServer(async (req, res) => {
+	assert.equal(req.headers.authorization, `Bearer ${RUNNER_SECRET}`);
+	const chunks = [];
+	for await (const chunk of req) chunks.push(chunk);
+	const stopping = /^\/runs\/([^/]+)\/stop$/.exec(req.url);
+	if (stopping) {
+		stops.push(stopping[1]);
+		res.writeHead(202).end();
+		return runs.find((run) => run.body.requestId === stopping[1])?.end(137);
+	}
+	const run = { body: JSON.parse(Buffer.concat(chunks).toString("utf8")) };
+	res.writeHead(200, { trailer: "x-run-exit, x-run-reason" });
+	run.say = (event) => res.write(`${JSON.stringify(event)}\n`);
+	run.end = (code = 0) => { if (!res.writableEnded) { res.addTrailers({ "x-run-exit": String(code), "x-run-reason": "done" }); res.end(); } };
+	run.answer = (text) => { run.say(says(text)); run.end(); };
+	runs.push(run);
+	(queue.shift() ?? ((next) => next.answer("ok")))(run);
+});
+await new Promise((resolve) => runner.listen(0, "127.0.0.1", resolve));
+after(() => { runner.closeAllConnections(); runner.close(); });
+
+const says = (text) => ({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], usage: { input: 10, output: 5 } } });
+const thinks = (delta, contentIndex = 0) => ({ type: "message_update", assistantMessageEvent: { type: "thinking_delta", contentIndex, delta } });
+
+async function startServer(settings = {}) {
+	const port = 20000 + Math.floor(Math.random() * 12000);
+	const child = spawn(process.execPath, [fileURLToPath(new URL("../server/openai.mjs", import.meta.url))], {
+		env: { ...process.env, JUNIOR_DE_SARAM_PORT: String(port), JUNIOR_DE_SARAM_API_KEY: API_KEY, JUNIOR_DE_SARAM_ARTIFACT_SECRET: process.env.JUNIOR_DE_SARAM_ARTIFACT_SECRET, DS_RUNNER_URL: `http://127.0.0.1:${runner.address().port}`, DS_RUNNER_SECRET: RUNNER_SECRET, PI_PROVIDER: "google", PI_MODEL: "gemini-3.8-flash", DS_ALLOWED_MODELS: "google/gemini-3.8-flash,openai/gpt-6.1-sol", GEMINI_API_KEY: "test", OPENAI_API_KEY: "test", ...settings },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	const server = { url: `http://127.0.0.1:${port}`, log: "" };
+	after(() => child.kill("SIGKILL"));
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { server.log += chunk; });
+	const deadline = Date.now() + 15_000;
+	while (!server.log.includes("listening on")) {
+		assert.ok(child.exitCode === null && Date.now() < deadline, `The server did not start: ${server.log}`);
+		await delay(50);
+	}
+	return server;
+}
+const server = await startServer();
+
+function ask(text, { chat = "server-chat-1", user = "a".repeat(24), stream = false, headers = {}, body = {}, signal, to = server } = {}) {
+	return fetch(`${to.url}/v1/chat/completions`, { method: "POST", signal, headers: { authorization: `Bearer ${API_KEY}`, "content-type": "application/json", "x-librechat-user-id": user, "x-librechat-conversation-id": chat, ...headers }, body: JSON.stringify({ stream, messages: [{ role: "user", content: text }], ...body }) });
+}
+async function readStream(response) {
+	const result = { answer: "", thoughts: "", done: false };
+	for (const line of (await response.text()).split("\n")) {
+		if (line === "data: [DONE]") result.done = true;
+		if (!line.startsWith("data: {")) continue;
+		const event = JSON.parse(line.slice(6));
+		if (event.usage) result.usage = event.usage;
+		result.answer += event.choices[0]?.delta.content ?? "";
+		result.thoughts += event.choices[0]?.delta.reasoning_content ?? "";
+	}
+	return result;
+}
+
+test("a question: the thinking as it comes, then the answer and its tokens", async () => {
+	queue.push((run) => { run.say(thinks("First, ")); run.say(thinks("the Rent Act.")); run.answer("A lease is a contract."); });
+	const result = await readStream(await ask("What is a lease?", { stream: true, body: { stream_options: { include_usage: true } } }));
+	assert.deepEqual(result, { answer: "A lease is a contract.", thoughts: "First, the Rent Act.", done: true, usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } });
+	const { body } = runs.at(-1);
+	assert.match(body.prompt, /User request:\nWhat is a lease\?$/);
+	assert.match(body.runToken, /^[a-f0-9]{64}$/);
+	assert.deepEqual([body.slot, body.provider, body.model, body.thinking], [1, "google", "gemini-3.8-flash", "medium"]);
+
+	queue.push((run) => run.answer("The same, in one piece."));
+	const whole = await (await ask("What is a lease?")).json();
+	assert.equal(whole.object, "chat.completion");
+	assert.equal(whole.model, "junior-de-saram-pi");
+	assert.equal(whole.choices[0].message.content, "The same, in one piece.");
+});
+
+test("the model and effort the user picked reach Pi, and others are refused", async () => {
+	queue.push((run) => run.answer("ok"));
+	assert.equal((await ask("x", { headers: { "x-pi-model": "openai/gpt-6.1-sol", "x-pi-thinking": "max" } })).status, 200);
+	assert.deepEqual([runs.at(-1).body.provider, runs.at(-1).body.model, runs.at(-1).body.thinking], ["openai", "gpt-6.1-sol", "max"]);
+	const before = runs.length;
+	for (const headers of [{ "x-pi-model": "anthropic/claude-opus-5-5" }, { "x-pi-thinking": "ultra" }]) assert.equal((await ask("x", { headers })).status, 400);
+	assert.equal(runs.length, before);
+	const { models } = await (await fetch(`${server.url}/v1/pi/models`, { headers: { authorization: `Bearer ${API_KEY}` } })).json();
+	assert.deepEqual(models.map((model) => model.id), ["gemini-3.8-flash", "gpt-6.1-sol"]);
+});
+
+test("an attached file is saved in the chat and named to Pi, only in the message that brought it", async () => {
+	const body = { messages: [{ role: "user", content: [{ type: "text", text: "Review this." }, { type: "file", file: { filename: "lease.pdf", file_data: `data:application/pdf;base64,${Buffer.from("%PDF-made-up").toString("base64")}` } }] }] };
+	await ask("", { chat: "server-chat-2", body });
+	const [, file] = /- (\/\S+\.pdf)/.exec(runs.at(-1).body.prompt);
+	const chat = await newChat("a", "server-chat-2");
+	assert.equal(path.dirname(file), chat.folders.uploads);
+	assert.equal(await readFile(file, "utf8"), "%PDF-made-up");
+	await ask("And now?", { chat: "server-chat-2" });
+	assert.match(runs.at(-1).body.prompt, /Documents supplied in earlier turns remain available/);
+	assert.equal(runs.at(-1).body.chatHash, runs.at(-2).body.chatHash);
+});
+
+test("a published file: its link works, and the answer gets the preview once", async () => {
+	const chat = await newChat("a", "server-chat-3");
+	const file = path.join(chat.folders.workspace, "memo.md");
+	await writeFile(file, "# Memo\n");
+	const item = await inChat(chat, () => publishArtifact(file));
+	queue.push((run) => {
+		const tool = { toolCallId: "1", toolName: "mcp__de_saram_legal__workbench_publish_artifact" };
+		run.say({ type: "tool_execution_start", ...tool, args: { file_path: file } });
+		run.say({ type: "tool_execution_end", ...tool, isError: false, result: { content: [{ type: "text", text: "{}" }], structuredContent: { ...item, artifact: item } } });
+		run.answer(`Ready: [memo](${item.download_url})`);
+	});
+	const answer = (await (await ask("Write a memo", { chat: "server-chat-3" })).json()).choices[0].message.content;
+	assert.equal(answer.split(":::artifact{").length - 1, 1);
+	const link = new URL(item.download_url);
+	const reply = await fetch(`${server.url}${link.pathname}${link.search}`);
+	assert.equal(reply.status, 200);
+	assert.equal(await reply.text(), "# Memo\n");
+	assert.equal((await fetch(`${server.url}${link.pathname.replace(/[a-f0-9]{64}/, "0".repeat(64))}${link.search}`)).status, 404);
+});
+
+test("the log of a run has its question, tools, answer and end, and none of the server's keys", async () => {
+	queue.push((run) => {
+		run.say({ type: "tool_execution_start", toolCallId: "1", toolName: "bash", args: { command: "ls" } });
+		run.say({ type: "tool_execution_end", toolCallId: "1", toolName: "bash", isError: false, result: { content: [{ type: "text", text: `leaked ${RUNNER_SECRET}` }] } });
+		run.answer("Logged.");
+	});
+	const { id } = await (await ask("Log this", { chat: "server-chat-4" })).json();
+	const [day] = (await readdir(path.join(root, "logs", "traces"))).slice(-1);
+	const text = await readFile(path.join(root, "logs", "traces", day, id, "trace.json"), "utf8");
+	const trace = JSON.parse(text);
+	assert.equal(trace.trace.outcome, "completed");
+	assert.equal(trace.trace.source, "junior-de-saram");
+	assert.equal(trace.tool_calls[0].name, "bash");
+	assert.equal(trace.final.answer, "Logged.");
+	assert.doesNotMatch(text, new RegExp(`${RUNNER_SECRET}|${API_KEY}`));
+});
+
+test("Stop ends Pi, and the chat can go on", async () => {
+	const held = new Promise((resolve) => queue.push(resolve));
+	const stop = new AbortController();
+	const asked = ask("Something long", { chat: "server-chat-5", stream: true, signal: stop.signal }).then((response) => response.text()).catch(() => "stopped");
+	const run = await held;
+	stop.abort();
+	assert.equal(await asked, "stopped");
+	for (const deadline = Date.now() + 5_000; !stops.includes(run.body.requestId);) { assert.ok(Date.now() < deadline, "the runner was told to stop"); await delay(20); }
+	queue.push((next) => next.answer("Here again."));
+	assert.equal((await (await ask("Go on", { chat: "server-chat-5" })).json()).choices[0].message.content, "Here again.");
+});
+
+test("two messages of one chat run one after the other", async () => {
+	const order = [];
+	queue.push((run) => { order.push("first starts"); setTimeout(() => { order.push("first ends"); run.answer("1"); }, 200); }, (run) => { order.push("second starts"); run.answer("2"); });
+	await Promise.all([ask("One", { chat: "server-chat-6" }), delay(50).then(() => ask("Two", { chat: "server-chat-6" }))]);
+	assert.deepEqual(order, ["first starts", "first ends", "second starts"]);
+});
+
+test("when Pi fails, the user gets a fixed text and no detail", async () => {
+	for (const fail of [(run) => run.end(1), (run) => run.end(0)]) {
+		queue.push(fail);
+		const response = await ask("x", { chat: "server-chat-7" });
+		assert.equal(response.status, 500);
+		assert.equal((await response.json()).error.message, "Junior De Saram could not complete this request. Please retry or contact the administrator.");
+	}
+	queue.push((run) => run.end(1));
+	const streamed = await readStream(await ask("x", { chat: "server-chat-7", stream: true }));
+	assert.equal(streamed.answer, "Junior De Saram could not complete this request. Please retry or contact the administrator.");
+	assert.equal(streamed.done, true);
+});
+
+test("when the firm's sources fail and nothing else was found, the answer says so instead of the AI's own", async () => {
+	queue.push((run) => { run.say({ type: "tool_execution_end", toolCallId: "1", toolName: "mcp__de_saram_legal__firm_research", isError: true, result: { content: [] } }); run.answer("A made-up answer."); });
+	assert.match((await (await ask("x", { chat: "server-chat-8" })).json()).choices[0].message.content, /^I could not reach the firm’s legal sources/);
+});
+
+test("wrong key, no user, no message, a body that is too large, and closed addresses", async () => {
+	const before = runs.length;
+	const key = { authorization: `Bearer ${API_KEY}` };
+	assert.equal((await ask("x", { headers: { authorization: "Bearer wrong" } })).status, 401);
+	assert.equal((await fetch(`${server.url}/v1/pi/models`)).status, 401);
+	assert.equal((await ask("x", { user: "someone" })).status, 400);
+	assert.equal((await ask("x", { chat: "new" })).status, 400);
+	assert.equal((await ask("")).status, 400);
+	const small = await startServer({ JUNIOR_DE_SARAM_MAX_BODY_BYTES: "2000" });
+	assert.equal((await ask("x".repeat(5000), { to: small })).status, 413);
+	// The Drafter's links, which no longer exist (OD3), and anything else.
+	for (const address of ["/files/drafts/letter.docx", "/internal/mcp", "/v1/files"]) assert.equal((await fetch(`${server.url}${address}`, { headers: key })).status, 404, address);
+	assert.equal((await fetch(`${server.url}/health`)).status, 200);
+	assert.equal(runs.length, before, "Pi was never started");
+});
+
+test("a full server says so after the waiting time, and is free again afterwards", async () => {
+	const busy = await startServer({ DS_SLOTS: "1", DS_SLOT_WAIT_MS: "300" });
+	let first;
+	const held = new Promise((resolve) => queue.push((run) => { first = run; resolve(); }));
+	const waiting = ask("One", { chat: "server-chat-9", to: busy });
+	await held;
+	assert.equal((await ask("Two", { chat: "server-chat-10", to: busy })).status, 429);
+	first.answer("Done.");
+	assert.equal((await waiting).status, 200);
+	assert.equal((await ask("Three", { chat: "server-chat-10", to: busy })).status, 200);
+});
+
+test("it never starts Pi next to its keys", async () => {
+	await assert.rejects(startServer({ DS_PI_EXECUTOR: "local", DS_ALLOW_LOCAL_PI: "1" }), /DS_PI_EXECUTOR must be container/);
+});

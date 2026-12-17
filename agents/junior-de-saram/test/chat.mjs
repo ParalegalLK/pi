@@ -9,9 +9,9 @@ export const root = await mkdtemp(path.join(os.tmpdir(), "de-saram-test-"));
 Object.assign(process.env, {
 	JUNIOR_DE_SARAM_DATA_ROOT: root,
 	JUNIOR_DE_SARAM_CATALOG_ROOT: path.join(root, "private-wiki"),
-	JUNIOR_DE_SARAM_ARTIFACT_SECRET: "test-artifact-secret",
+	JUNIOR_DE_SARAM_ARTIFACT_SECRET: "test-artifact-secret-0123456789abcdef",
 	JUNIOR_DE_SARAM_PUBLIC_URL: "http://127.0.0.1:8160",
-	DS_IDENTITY_SECRET: "test-identity-secret",
+	DS_IDENTITY_SECRET: "test-identity-secret-0123456789abcdef",
 });
 delete process.env.DS_NATIVE_DEV;
 const { createChatFolders, resolveChatScope, runInChat } = await import("../../../bridge/core/chat-scope.mjs");
