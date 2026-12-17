@@ -203,6 +203,6 @@ export async function searchCatalog({ query, classification, limit = 10 }) {
       classification: entry.classification, classification_basis: entry.classification_basis,
       original: entry.original, source_extension: entry.source_extension, source_record_id: entry.record_id,
     })),
-    note: 'Templates are fillable originals; samples guide a new draft. Uncertain records need inspection. Original availability is checked again before copying.',
+    note: 'Templates and samples guide a new draft; their original files cannot be copied. Uncertain records need inspection.',
   };
 }

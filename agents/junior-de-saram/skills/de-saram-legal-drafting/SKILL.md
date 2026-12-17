@@ -5,15 +5,17 @@ description: Draft and revise De Saram legal instruments using private firm exam
 
 # De Saram legal drafting
 
-Pi authors legal drafts. The private wiki is now a metadata catalog of indexed firm documents, not a store of copied examples. It records whether a source appears to be a fillable template, a completed sample or uncertain, and whether its original DOCX was actually verified. A template can provide a formatted original to fill; a sample can guide a new draft. Neither establishes current law or authorizes copying another client's particulars.
+Pi authors legal drafts. The private wiki is now a metadata catalog of indexed firm documents, not a store of copied examples. It records whether a source appears to be a fillable template, a completed sample or uncertain, and whether its original DOCX was actually verified. Both a template and a sample can guide a new draft; their original files cannot be copied. Neither establishes current law or authorizes copying another client's particulars.
 
 Read the user's files and directions. In a revision, identify the original provisions, preserve appropriate wording and explain material changes. Consider `de_saram_precedent_search` when a firm document would improve the requested instrument. Compare the candidate's type, forum, purpose, classification and original availability. Use `de_saram_precedent_read` for a bounded source excerpt; it reads from the firm service without storing the private text in the catalog. Continue at `next_offset` only if needed. The catalog's classification may be uncertain; inspect before relying on it.
 
-For a verified template with an available original DOCX, `de_saram_template_copy` copies the original into this conversation's workspace. Fill and revise **that copy**, retaining its headings, tables, tabs, run formatting and appropriate wording. The firm original is read only and must never be moved, edited or deleted. The helper below can inspect common blanks and replace exact placeholders across Word runs without replacing a whole paragraph; give it a JSON file of facts established for this matter. Use the DOCX skill and targeted code for layouts or blank fields the helper cannot safely identify. Do not fill a field by guessing. If the original is missing, is not DOCX, or classification is uncertain, treat the source as reference until verified; do not claim to have filled the firm original.
+For a firm template, read it with `de_saram_precedent_read` and write a fresh document with the headings, clauses and blanks it shows. Do not claim to have filled the firm original.
+
+When the user uploads a Word template, copy it into this conversation's workspace. Fill and revise **that copy**, retaining its headings, tables, tabs, run formatting and appropriate wording. The helper below can inspect common blanks and replace exact placeholders across Word runs without replacing a whole paragraph; give it a JSON file of facts established for this matter. Use the DOCX skill and targeted code for layouts or blank fields the helper cannot safely identify. Do not fill a field by guessing.
 
 ```bash
-python3 .agents/skills/de-saram-legal-drafting/fill-template-docx.py --inspect /data/workspaces/<conversation>/source-templates/template-copy.docx
-python3 .agents/skills/de-saram-legal-drafting/fill-template-docx.py /data/workspaces/<conversation>/source-templates/template-copy.docx /data/workspaces/<conversation>/known-facts.json /data/workspaces/<conversation>/filled-template.docx
+python3 .agents/skills/de-saram-legal-drafting/fill-template-docx.py --inspect /data/workspaces/<conversation>/template-copy.docx
+python3 .agents/skills/de-saram-legal-drafting/fill-template-docx.py /data/workspaces/<conversation>/template-copy.docx /data/workspaces/<conversation>/known-facts.json /data/workspaces/<conversation>/filled-template.docx
 ```
 
 For a completed sample, read only the relevant passages, then write a fresh document using the sample's useful structure and style. Do not copy the sample file as the deliverable or carry over its names, addresses, case numbers, amounts, facts or confidential positions. For an ordinary email or a drafting task that does not need a firm example, draft directly.

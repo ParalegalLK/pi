@@ -24,7 +24,7 @@ export default {
 	toolServer: {
 		// Older chats hold tool names with it, such as mcp__de_saram_legal__firm_research, so it must not change.
 		name: "de-saram-legal",
-		description: "De Saram firm research, direct indexed source retrieval, private drafting precedents, public search, data calculations and completed document publication/previews.",
+		description: "De Saram firm research, direct indexed source retrieval, private drafting precedents, public search and completed document publication/previews.",
 		info: { name: "de-saram-legal", version: "0.2.0" },
 	},
 	// The first one holds his instructions.
