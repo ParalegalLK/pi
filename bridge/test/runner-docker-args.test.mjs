@@ -1,21 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { containerName, piRunArgs, RUN_LABEL } from "../runner/docker-args.mjs";
+import { network, piImage, prefix, profile } from "./names.mjs";
 
 const USER = "a".repeat(32);
 const CHAT = "b".repeat(32);
 const REQUEST = "chatcmpl-12345678-9abc-4def-8123-456789abcdef";
 const RUN = { requestId: REQUEST, userHash: USER, chatHash: CHAT, slot: 2, provider: "anthropic", model: "claude-opus-5-5" };
-const SETTINGS = { hostDataRoot: "/srv/js/data", image: "junior-silva-pi:local", slots: 3, gatewayPort: 8127 };
+const SETTINGS = { hostDataRoot: "/srv/js/data", image: piImage, slots: 3, gatewayPort: profile.port + 1 };
 
 test("the Docker settings for a Pi run are exactly the plan's", () => {
 	const chat = `/data/users/${USER}/chats/${CHAT}`;
 	const host = `/srv/js/data/users/${USER}/chats/${CHAT}`;
 	assert.deepEqual(piRunArgs(RUN, SETTINGS), [
 		"run", "--rm", "-i", "--pull", "never",
-		"--name", `js-run-${REQUEST}`, "--label", "js.run=1",
+		"--name", `${prefix}-run-${REQUEST}`, "--label", `${prefix}.run=1`,
 		"--runtime", "runsc",
-		"--network", "js-slot-2", "--ip", "10.89.2.3", "--hostname", "js-run",
+		"--network", `${prefix}-slot-2`, "--ip", `${network}.2.3`, "--hostname", `${prefix}-run`,
 		"--user", "1000:1000", "--workdir", "/app",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only",
@@ -29,15 +30,15 @@ test("the Docker settings for a Pi run are exactly the plan's", () => {
 		"--mount", `type=bind,src=${host}/workspace,dst=${chat}/workspace`,
 		"--mount", `type=bind,src=${host}/sessions,dst=${chat}/sessions`,
 		"-e", "JS_RUN_TOKEN",
-		"-e", "JS_GATEWAY_URL=http://10.89.2.2:8127",
+		"-e", `JS_GATEWAY_URL=http://${network}.2.2:${profile.port + 1}`,
 		"-e", `JS_CHAT_ROOT=${chat}`,
 		"-e", `JS_REQUEST_ID=${REQUEST}`,
-		"junior-silva-pi:local",
-		"--mode", "json", "--approve", "--session-id", `junior-silva-v2-${CHAT}`,
+		piImage,
+		"--mode", "json", "--approve", "--session-id", `${profile.sessionPrefix}${CHAT}`,
 		"--provider", "anthropic", "--model", "claude-opus-5-5",
 	]);
-	assert.equal(containerName(REQUEST), `js-run-${REQUEST}`);
-	assert.equal(RUN_LABEL, "js.run=1");
+	assert.equal(containerName(REQUEST), `${prefix}-run-${REQUEST}`);
+	assert.equal(RUN_LABEL, `${prefix}.run=1`);
 });
 
 test("the run token only ever comes from the environment, never as a value on the command line", () => {
@@ -90,7 +91,7 @@ test("each bad input is refused, so nothing unchecked reaches Docker", () => {
 		[RUN, { ...SETTINGS, hostDataRoot: "relative/path" }],
 		[RUN, { ...SETTINGS, hostDataRoot: "/srv/../etc" }],
 		[RUN, { ...SETTINGS, hostDataRoot: "/srv/js,readonly=false" }],
-		[RUN, { ...SETTINGS, image: "junior-silva-pi:local --privileged" }],
+		[RUN, { ...SETTINGS, image: `${piImage} --privileged` }],
 		[RUN, { ...SETTINGS, slots: 0 }],
 		[RUN, { ...SETTINGS, gatewayPort: 70000 }],
 	];

@@ -5,15 +5,17 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { network, profile, setting } from "./names.mjs";
 
 const dataRoot = await mkdtemp(path.join(os.tmpdir(), "junior-silva-gateway-"));
-process.env.JUNIOR_SILVA_DATA_ROOT = dataRoot;
-process.env.JUNIOR_SILVA_ARTIFACT_ROOT = path.join(dataRoot, "artifacts");
-delete process.env.JS_NATIVE_DEV;
+process.env[setting("JUNIOR_SILVA_DATA_ROOT")] = dataRoot;
+process.env[setting("JUNIOR_SILVA_ARTIFACT_ROOT")] = path.join(dataRoot, "artifacts");
+delete process.env[setting("JS_NATIVE_DEV")];
 
 const { createChatFolders } = await import("../core/chat-scope.mjs");
 const { arrivedOnPiNetwork, gatewayAcceptsArrival, GATEWAY_PORT, modelCallRoute, startGateway } = await import("../server/gateway.mjs");
 const { createRunToken, revokeRunToken } = await import("../server/run-tokens.mjs");
+const { mcpTools } = await import("../mcp/server.mjs");
 
 const MINUTE = 60_000;
 const LIMIT = 4 * 1024 * 1024;
@@ -70,7 +72,9 @@ function call(port, { token, body = PING, from = "127.0.0.1", method = "POST", r
 	});
 }
 
-const validate = (filePath) => ({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "legal_validate_draft", arguments: { file_path: filePath } } });
+// Both agents have a tool that checks a draft, each under its own name.
+const checkDraft = mcpTools.find((tool) => tool.name.endsWith("validate_draft")).name;
+const validate = (filePath) => ({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: checkDraft, arguments: { file_path: filePath } } });
 
 function padded(size) {
 	const base = Buffer.byteLength(JSON.stringify({ ...PING, params: { pad: "" } }));
@@ -86,8 +90,8 @@ async function waitUntil(check, withinMs, label) {
 }
 
 test("the gateway is on the port after the public one, unless set", () => {
-	if (process.env.JS_GATEWAY_PORT) return;
-	assert.equal(GATEWAY_PORT, Number(process.env.JUNIOR_SILVA_PORT || 8126) + 1);
+	if (process.env[setting("JS_GATEWAY_PORT")]) return;
+	assert.equal(GATEWAY_PORT, Number(process.env[setting("JUNIOR_SILVA_PORT")] || profile.port) + 1);
 });
 
 test("a valid token works, and every other token gets the same 401", async () => {
@@ -185,8 +189,8 @@ test("only POST /internal/mcp is served", async () => {
 	revokeRunToken(token);
 });
 
-test("Pi's network is 10.89.*, and the gateway accepts only that and local calls", () => {
-	for (const address of ["10.89.1.2", "10.89.255.3", "::ffff:10.89.7.2"]) {
+test("Pi's network is the agent's own, such as 10.89.*, and the gateway accepts only that and local calls", () => {
+	for (const address of [`${network}.1.2`, `${network}.255.3`, `::ffff:${network}.7.2`]) {
 		assert.equal(arrivedOnPiNetwork(address), true, address);
 		assert.equal(gatewayAcceptsArrival(address), true, address);
 	}
@@ -194,7 +198,8 @@ test("Pi's network is 10.89.*, and the gateway accepts only that and local calls
 		assert.equal(arrivedOnPiNetwork(address), false, address);
 		assert.equal(gatewayAcceptsArrival(address), true, address);
 	}
-	for (const address of ["172.18.0.5", "192.168.1.10", "10.8.9.1", "10.890.1.2", "", undefined]) {
+	const another = network === "10.89" ? "10.90" : "10.89";
+	for (const address of [`${another}.1.2`, "172.18.0.5", "192.168.1.10", "10.8.9.1", `${network}0.1.2`, "", undefined]) {
 		assert.equal(arrivedOnPiNetwork(address), false, String(address));
 		assert.equal(gatewayAcceptsArrival(address), false, String(address));
 	}

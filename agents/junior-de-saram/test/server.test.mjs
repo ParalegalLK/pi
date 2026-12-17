@@ -219,3 +219,8 @@ test("a full server says so after the waiting time, and is free again afterwards
 test("it never starts Pi next to its keys", async () => {
 	await assert.rejects(startServer({ DS_PI_EXECUTOR: "local", DS_ALLOW_LOCAL_PI: "1" }), /DS_PI_EXECUTOR must be container/);
 });
+
+test("it doesn't start without its secrets, or with short ones", async () => {
+	for (const name of ["DS_IDENTITY_SECRET", "JUNIOR_DE_SARAM_ARTIFACT_SECRET"]) for (const value of ["", "short"]) await assert.rejects(startServer({ [name]: value }), /must each be at least 32 characters/, name);
+	await assert.rejects(startServer({ DS_RUNNER_SECRET: "short" }), /private runner URL and secret are required/);
+});

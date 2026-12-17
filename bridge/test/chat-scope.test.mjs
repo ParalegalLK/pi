@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { requestIdentity, resolveChatScope } from "../core/chat-scope.mjs";
+import { JUNIOR_SILVA_ONLY, setting } from "./names.mjs";
 
 const SECRET = "test-identity-secret";
 const API_KEY = "test-junior-silva-key";
@@ -22,7 +23,8 @@ const WRONG_USER = "The user in this request doesn't match its user ID.";
 
 const serverPath = fileURLToPath(new URL("../server/openai.mjs", import.meta.url));
 
-process.env.JS_IDENTITY_SECRET = SECRET;
+const IDENTITY_SECRET = setting("JS_IDENTITY_SECRET");
+process.env[IDENTITY_SECRET] = SECRET;
 
 function ids(user, chat) {
 	const headers = {};
@@ -167,23 +169,23 @@ test("the hashes match a separately calculated HMAC", () => {
 });
 
 test("changing the API key doesn't change the hashes", (t) => {
-	withEnv(t, "JUNIOR_SILVA_API_KEY", "first-api-key");
+	withEnv(t, setting("JUNIOR_SILVA_API_KEY"), "first-api-key");
 	const before = resolveChatScope(ids(USER_A, CHAT), {});
-	process.env.JUNIOR_SILVA_API_KEY = "second-api-key";
+	process.env[setting("JUNIOR_SILVA_API_KEY")] = "second-api-key";
 	assert.deepEqual(resolveChatScope(ids(USER_A, CHAT), {}), before);
 });
 
 test("changing the identity secret changes both hashes", (t) => {
 	const before = resolveChatScope(ids(USER_A, CHAT), {});
-	withEnv(t, "JS_IDENTITY_SECRET", "a-different-secret");
+	withEnv(t, IDENTITY_SECRET, "a-different-secret");
 	const after = resolveChatScope(ids(USER_A, CHAT), {});
 	assert.notEqual(after.userHash, before.userHash);
 	assert.notEqual(after.chatHash, before.chatHash);
 });
 
 test("valid IDs without the identity secret are an error, not a weak hash", (t) => {
-	withEnv(t, "JS_IDENTITY_SECRET", "");
-	assert.throws(() => resolveChatScope(ids(USER_A, CHAT), {}), /JS_IDENTITY_SECRET is not configured/);
+	withEnv(t, IDENTITY_SECRET, "");
+	assert.throws(() => resolveChatScope(ids(USER_A, CHAT), {}), new RegExp(`${IDENTITY_SECRET} is not configured`));
 });
 
 test("error messages never include what the sender sent", () => {
@@ -194,7 +196,7 @@ test("error messages never include what the sender sent", () => {
 	}
 });
 
-test("the running server enforces the checks before doing any work", async (t) => {
+test("the running server enforces the checks before doing any work", JUNIOR_SILVA_ONLY, async (t) => {
 	const { child, port, root } = await startServer(t);
 	await waitUntilListening(child);
 	const base = `http://127.0.0.1:${port}`;
@@ -231,7 +233,7 @@ test("the running server enforces the checks before doing any work", async (t) =
 	assert.equal((await fetch(`${base}/health`)).status, 200);
 });
 
-test("the server refuses to start without the identity secret", async (t) => {
+test("the server refuses to start without the identity secret", JUNIOR_SILVA_ONLY, async (t) => {
 	const { child } = await startServer(t, { JS_IDENTITY_SECRET: "" });
 	let stdout = "";
 	let stderr = "";

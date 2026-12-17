@@ -4,9 +4,10 @@ import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { ask, GEMINI_SETTINGS, GEMINI_TEST_MODEL, GPT_SETTINGS, GPT_TEST_MODEL, PROXY_REAL_KEY, startBridgeWithFakeModel, TEST_MODEL } from "./fake-model/bridge.mjs";
 import { startFakeModel } from "./fake-model/server.mjs";
+import { JUNIOR_SILVA_ONLY, profile, setting } from "./names.mjs";
 
-process.env.JUNIOR_SILVA_API_KEY ||= "test-junior-silva-key";
-delete process.env.JS_NATIVE_DEV;
+process.env[setting("JUNIOR_SILVA_API_KEY")] ||= "test-junior-silva-key";
+delete process.env[setting("JS_NATIVE_DEV")];
 const { googleCallProblem, modelCallProblem } = await import("../server/model-proxy.mjs");
 const { openaiCallProblem } = await import("../server/openai-model-policy.mjs");
 const { startGateway } = await import("../server/gateway.mjs");
@@ -14,7 +15,7 @@ const { createRunToken, revokeRunToken } = await import("../server/run-tokens.mj
 
 const CHAT = { userHash: "a".repeat(32), chatHash: "b".repeat(32), folders: {} };
 // Pi's name for this chat's session, which is also its cache key at OpenAI.
-const CHAT_CACHE_KEY = `junior-silva-v2-${CHAT.chatHash}`;
+const CHAT_CACHE_KEY = `${profile.sessionPrefix}${CHAT.chatHash}`;
 // The model each test run was started with. Its run token carries it, and the proxy allows only it (P3.18).
 const CLAUDE_RUN = { provider: "anthropic", id: TEST_MODEL };
 const GEMINI_RUN = { provider: "google", id: GEMINI_TEST_MODEL };
@@ -477,7 +478,7 @@ test("Gemini: the size limit, and the key removed from errors, a missing key and
 	revokeRunToken(token);
 });
 
-test("real Pi works with Gemini through the proxy, and everything it sends is allowed", async () => {
+test("real Pi works with Gemini through the proxy, and everything it sends is allowed", JUNIOR_SILVA_ONLY, async () => {
 	const fake = await newFake();
 	const bridge = await startBridgeWithFakeModel(fake.url, { environment: GEMINI_SETTINGS });
 	servers.push(bridge);
@@ -597,7 +598,7 @@ test("GPT's cache key is always the chat's own, so a call can't look into anothe
 	const port = await openGateway(fake.url);
 	const token = createRunToken(CHAT, 60_000, "127.0.0.1", GPT_RUN);
 	for (const [label, change, expected] of [
-		["another chat's key", (body) => { body.prompt_cache_key = `junior-silva-v2-${"c".repeat(32)}`; }, CHAT_CACHE_KEY],
+		["another chat's key", (body) => { body.prompt_cache_key = `${profile.sessionPrefix}${"c".repeat(32)}`; }, CHAT_CACHE_KEY],
 		["no key at all", (body) => { delete body.prompt_cache_key; }, CHAT_CACHE_KEY],
 		["another chat's key, with caching off", (body) => { body.prompt_cache_key = "x"; body.prompt_cache_options = { mode: "explicit" }; }, CHAT_CACHE_KEY],
 		["no key and caching off, as when Pi shortens a long chat", (body) => { delete body.prompt_cache_key; body.prompt_cache_options = { mode: "explicit" }; }, undefined],
@@ -721,7 +722,7 @@ test("no provider's call follows a redirect, so a key never goes to another addr
 	assert.equal(elsewhere.requests.length, 0);
 });
 
-test("real Pi works with GPT through the proxy, and everything it sends is allowed", async () => {
+test("real Pi works with GPT through the proxy, and everything it sends is allowed", JUNIOR_SILVA_ONLY, async () => {
 	const fake = await newFake();
 	const allowed = `openai/${GPT_TEST_MODEL},openai/gpt-6.1-terra,google/${GEMINI_TEST_MODEL}`;
 	const bridge = await startBridgeWithFakeModel(fake.url, { environment: { ...GPT_SETTINGS, JS_ALLOWED_MODELS: allowed, GEMINI_API_KEY: PROXY_REAL_KEY } });
@@ -763,7 +764,7 @@ test("real Pi works with GPT through the proxy, and everything it sends is allow
 	assert.doesNotMatch(bridge.log, /Refused a model call/);
 });
 
-test("each message runs on the model and effort its user picked, and nothing else is allowed (P3.18)", async () => {
+test("each message runs on the model and effort its user picked, and nothing else is allowed (P3.18)", JUNIOR_SILVA_ONLY, async () => {
 	const fake = await newFake();
 	const allowed = `anthropic/${TEST_MODEL},google/${GEMINI_TEST_MODEL}`;
 	const bridge = await startBridgeWithFakeModel(fake.url, { environment: { JS_ALLOWED_MODELS: allowed, GEMINI_API_KEY: PROXY_REAL_KEY } });
@@ -812,7 +813,7 @@ test("each message runs on the model and effort its user picked, and nothing els
 	assert.doesNotMatch(bridge.log, /Refused a model call/);
 });
 
-test("real Pi works through the proxy, and everything it sends is allowed", async () => {
+test("real Pi works through the proxy, and everything it sends is allowed", JUNIOR_SILVA_ONLY, async () => {
 	const fake = await newFake();
 	const bridge = await startBridgeWithFakeModel(fake.url);
 	servers.push(bridge);

@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bridgeAddress, createSlotArgs, slotNetwork, slotNetworkProblem, slotSubnet } from "../runner/slots.mjs";
+import { network, prefix } from "./names.mjs";
 
 // A slot network as `docker network inspect` prints it, with the settings the plan needs.
 function rightNetwork(slot) {
 	return {
-		Name: `js-slot-${slot}`,
+		Name: `${prefix}-slot-${slot}`,
 		Driver: "bridge",
 		Internal: true,
 		EnableIPv6: false,
 		Options: { "com.docker.network.bridge.gateway_mode_ipv4": "isolated" },
-		IPAM: { Driver: "default", Config: [{ Subnet: `10.89.${slot}.0/24`, Gateway: `10.89.${slot}.1` }] },
-		Labels: { "js.slot": "1" },
+		IPAM: { Driver: "default", Config: [{ Subnet: `${network}.${slot}.0/24`, Gateway: `${network}.${slot}.1` }] },
+		Labels: { [`${prefix}.slot`]: "1" },
 	};
 }
 
@@ -19,11 +20,11 @@ test("a slot network is created with exactly the plan's settings", () => {
 	assert.deepEqual(createSlotArgs(2), [
 		"network", "create", "--driver", "bridge", "--internal",
 		"--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated",
-		"--subnet", "10.89.2.0/24", "--label", "js.slot=1", "js-slot-2",
+		"--subnet", `${network}.2.0/24`, "--label", `${prefix}.slot=1`, `${prefix}-slot-2`,
 	]);
-	assert.equal(slotNetwork(3), "js-slot-3");
-	assert.equal(slotSubnet(3), "10.89.3.0/24");
-	assert.equal(bridgeAddress(3), "10.89.3.2");
+	assert.equal(slotNetwork(3), `${prefix}-slot-3`);
+	assert.equal(slotSubnet(3), `${network}.3.0/24`);
+	assert.equal(bridgeAddress(3), `${network}.3.2`);
 });
 
 test("a slot network with exactly the right settings can be used", () => {
@@ -39,8 +40,8 @@ test("each wrong setting gives its own reason, so the slot isn't used", () => {
 		[wrong({ Options: {} }), /gateway mode isn't isolated/],
 		[wrong({ Options: { "com.docker.network.bridge.gateway_mode_ipv4": "nat" } }), /gateway mode isn't isolated/],
 		[wrong({ EnableIPv6: true }), /IPv6/],
-		[wrong({ IPAM: { Config: [{ Subnet: "10.89.9.0/24" }] } }), /address range isn't 10\.89\.1\.0\/24/],
-		[wrong({ IPAM: { Config: [{ Subnet: "10.89.1.0/24" }, { Subnet: "fd00::/64" }] } }), /address range/],
+		[wrong({ IPAM: { Config: [{ Subnet: `${network}.9.0/24` }] } }), new RegExp(`address range isn't ${network}.1.0/24`)],
+		[wrong({ IPAM: { Config: [{ Subnet: `${network}.1.0/24` }, { Subnet: "fd00::/64" }] } }), /address range/],
 		[wrong({ IPAM: { Config: [] } }), /address range/],
 		[wrong({ Labels: {} }), /isn't labelled as a slot/],
 	];

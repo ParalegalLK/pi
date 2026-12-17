@@ -22,7 +22,7 @@ const OTHER = {
 	port: 8260,
 	replyTimeoutMs: 1_140_000,
 	sessionPrefix: "other-agent-",
-	sandbox: { network: "10.90", prefix: "oa", bridgeContainer: "other-agent", runnerName: "other-agent-runner", runnerPort: 8262, piImage: "other-agent-pi:local", runTimeoutMs: 1_200_000 },
+	sandbox: { network: "10.91", prefix: "oa", bridgeContainer: "other-agent", runnerName: "other-agent-runner", runnerPort: 8262, piImage: "other-agent-pi:local", runTimeoutMs: 1_200_000 },
 	settingPrefixes: { JUNIOR_SILVA_: "OTHER_AGENT_", JS_: "OA_" },
 };
 // Values that belong to the agent this test runs for, which the other agent must never get.
@@ -53,8 +53,8 @@ test("the Docker command, the slots and the gateway use the other agent's names 
 		console.log(JSON.stringify({
 			args: piRunArgs(run, { hostDataRoot: "/srv/data", image: "other-agent-pi:local", slots: 3, gatewayPort: GATEWAY_PORT }),
 			name: containerName(run.requestId), label: RUN_LABEL, slot: createSlotArgs(2), address: piAddress(2), gatewayPort: GATEWAY_PORT, busy: BUSY_TEXT,
-			own: [arrivedOnPiNetwork("10.90.1.2"), gatewayAcceptsArrival("::ffff:10.90.3.2")],
-			others: ["10.89.1.2", "10x90.1.2", "110.90.1.2", "10.90.1.2.3"].map((address) => gatewayAcceptsArrival(address)),
+			own: [arrivedOnPiNetwork("10.91.1.2"), gatewayAcceptsArrival("::ffff:10.91.3.2")],
+			others: ["${network}.1.2", "10x91.1.2", "110.91.1.2", "10.91.1.2.3"].map((address) => gatewayAcceptsArrival(address)),
 			wrongSlot: slotNetworkProblem({ Driver: "bridge", Internal: true, Options: { "com.docker.network.bridge.gateway_mode_ipv4": "isolated" }, IPAM: { Config: [{ Subnet: "10.89.2.0/24" }] } }, 2),
 		}));`;
 	const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root, env: { PATH: process.env.PATH, AGENT: "other-agent" }, encoding: "utf8", timeout: 30_000 });
@@ -62,14 +62,14 @@ test("the Docker command, the slots and the gateway use the other agent's names 
 	const seen = JSON.parse(result.stdout);
 	assertNoOwnValues(JSON.stringify({ ...seen, wrongSlot: "" }));
 	const after = (flag) => seen.args[seen.args.indexOf(flag) + 1];
-	assert.deepEqual([after("--network"), after("--ip"), after("--hostname"), after("--name"), after("--label"), after("--session-id")], ["oa-slot-2", "10.90.2.3", "oa-run", `oa-run-${REQUEST}`, "oa.run=1", `other-agent-${CHAT}`]);
-	assert.ok(seen.args.includes("JS_GATEWAY_URL=http://10.90.2.2:8261"), "the gateway is on the port after the chat server's");
-	assert.deepEqual([seen.name, seen.label, seen.address, seen.gatewayPort], [`oa-run-${REQUEST}`, "oa.run=1", "10.90.2.3", 8261]);
-	assert.deepEqual(seen.slot.slice(-5), ["--subnet", "10.90.2.0/24", "--label", "oa.slot=1", "oa-slot-2"]);
+	assert.deepEqual([after("--network"), after("--ip"), after("--hostname"), after("--name"), after("--label"), after("--session-id")], ["oa-slot-2", "10.91.2.3", "oa-run", `oa-run-${REQUEST}`, "oa.run=1", `other-agent-${CHAT}`]);
+	assert.ok(seen.args.includes("JS_GATEWAY_URL=http://10.91.2.2:8261"), "the gateway is on the port after the chat server's");
+	assert.deepEqual([seen.name, seen.label, seen.address, seen.gatewayPort], [`oa-run-${REQUEST}`, "oa.run=1", "10.91.2.3", 8261]);
+	assert.deepEqual(seen.slot.slice(-5), ["--subnet", "10.91.2.0/24", "--label", "oa.slot=1", "oa-slot-2"]);
 	assert.equal(seen.busy, "Other Agent is busy with other requests right now. Please try again in a few minutes.");
 	assert.deepEqual(seen.own, [true, true]);
 	assert.deepEqual(seen.others, [false, false, false, false], "another agent's network is refused, and so is anything that only looks like its own");
-	assert.equal(seen.wrongSlot, "its address range isn't 10.90.2.0/24");
+	assert.equal(seen.wrongSlot, "its address range isn't 10.91.2.0/24");
 });
 
 test("the walls of a Pi container are the same for both agents", async () => {
@@ -101,7 +101,7 @@ test("the runner starts with the other agent's settings, and its health check fi
 	for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
 	for (let tries = 0; tries < 200 && !output.includes("listening on") && child.exitCode === null; tries += 1) await delay(50);
 	assert.match(output, /^\[other-agent-runner\] created oa-slot-1$/m);
-	assert.match(output, /connected the bridge to oa-slot-3 at 10\.90\.3\.2/);
+	assert.match(output, /connected the bridge to oa-slot-3 at 10\.91\.3\.2/);
 	assert.match(output, /listening on 0\.0\.0\.0:8262/);
 	const calls = (await readFile(path.join(folder, "calls.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line));
 	assert.deepEqual(calls.find((call) => call.command === "ps").args, ["-a", "--filter", "label=oa.run=1", "--format", "{{.Names}}"], "it only looks for its own containers");

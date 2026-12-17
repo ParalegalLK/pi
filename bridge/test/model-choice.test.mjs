@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadModelChoices, modelChoice, piModelsCatalog, THINKING_LEVELS } from "../server/model-choice.mjs";
+import { setting } from "./names.mjs";
 
 // The models users may pick for each message, and each one's effort levels (task/plan.md 3.8, P3.18).
 // The levels come from Pi's own catalog in the image, so these tests run inside the bridge image.
+const ALLOWED = setting("JS_ALLOWED_MODELS");
 const KEYS = { ANTHROPIC_API_KEY: "test-anthropic-key", GEMINI_API_KEY: "test-gemini-key" };
-const BOTH = { ...KEYS, PI_PROVIDER: "anthropic", PI_MODEL: "claude-opus-5-5", JS_ALLOWED_MODELS: "google/gemini-3.8-flash, anthropic/claude-opus-5-5" };
+const BOTH = { ...KEYS, PI_PROVIDER: "anthropic", PI_MODEL: "claude-opus-5-5", [ALLOWED]: "google/gemini-3.8-flash, anthropic/claude-opus-5-5" };
 
 test("Pi's thinking levels, from least to most", () => {
 	assert.deepEqual(THINKING_LEVELS, ["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -32,7 +34,7 @@ test("the picker's list: each allowed model with its own levels from Pi's catalo
 });
 
 test("GPT in the picker's list, with each model's own levels: Terra can think not at all, Sol always thinks", () => {
-	const choices = loadModelChoices({ ...BOTH, OPENAI_API_KEY: "test-openai-key", JS_ALLOWED_MODELS: `${BOTH.JS_ALLOWED_MODELS},openai/gpt-6.1-sol,openai/gpt-6.1-terra` });
+	const choices = loadModelChoices({ ...BOTH, OPENAI_API_KEY: "test-openai-key", [ALLOWED]: `${BOTH[ALLOWED]},openai/gpt-6.1-sol,openai/gpt-6.1-terra` });
 	const { models } = piModelsCatalog(choices);
 	assert.deepEqual(models.map((model) => [`${model.provider}/${model.id}`, model.name]).slice(2), [["openai/gpt-6.1-sol", "GPT-6.1 Sol"], ["openai/gpt-6.1-terra", "GPT-6.1 Terra"]]);
 	assert.deepEqual(models[2].thinkingLevels, ["low", "medium", "high", "xhigh", "max"]);
@@ -75,12 +77,12 @@ test("the model settings are checked at start, naming the setting to fix", () =>
 	for (const [label, settings, expected] of [
 		["a default provider with no route", { ...KEYS, PI_PROVIDER: "mistral", PI_MODEL: "mistral-large-latest" }, /PI_PROVIDER must be anthropic, google or openai\./],
 		["no default model", { ...KEYS, PI_PROVIDER: "anthropic" }, /PI_MODEL is not configured in \.env/],
-		["not a provider/model pair", { ...BOTH, JS_ALLOWED_MODELS: "gemini-3.8-flash" }, /isn't a provider\/model pair/],
-		["a provider the proxy has no route for", { ...BOTH, JS_ALLOWED_MODELS: "anthropic/claude-opus-5-5,mistral/mistral-large-latest" }, /no route for mistral\. It has routes for anthropic, google and openai\./],
-		["GPT without OpenAI's key", { ...BOTH, JS_ALLOWED_MODELS: "anthropic/claude-opus-5-5,openai/gpt-6.1-sol" }, /OPENAI_API_KEY is not configured in \.env\. openai\/gpt-6\.1-sol needs it\./],
-		["a model Pi's catalog doesn't know", { ...BOTH, JS_ALLOWED_MODELS: "anthropic/claude-opus-5-5,anthropic/claude-made-up" }, /anthropic\/claude-made-up isn't in Pi's model catalog/],
+		["not a provider/model pair", { ...BOTH, [ALLOWED]: "gemini-3.8-flash" }, /isn't a provider\/model pair/],
+		["a provider the proxy has no route for", { ...BOTH, [ALLOWED]: "anthropic/claude-opus-5-5,mistral/mistral-large-latest" }, /no route for mistral\. It has routes for anthropic, google and openai\./],
+		["GPT without OpenAI's key", { ...BOTH, [ALLOWED]: "anthropic/claude-opus-5-5,openai/gpt-6.1-sol" }, /OPENAI_API_KEY is not configured in \.env\. openai\/gpt-6\.1-sol needs it\./],
+		["a model Pi's catalog doesn't know", { ...BOTH, [ALLOWED]: "anthropic/claude-opus-5-5,anthropic/claude-made-up" }, /anthropic\/claude-made-up isn't in Pi's model catalog/],
 		["a missing key", { ...BOTH, GEMINI_API_KEY: "" }, /GEMINI_API_KEY is not configured in \.env\. google\/gemini-3\.8-flash needs it\./],
-		["a default that isn't allowed", { ...BOTH, PI_MODEL: "claude-sonnet-5-5" }, /JS_ALLOWED_MODELS must include them/],
+		["a default that isn't allowed", { ...BOTH, PI_MODEL: "claude-sonnet-5-5" }, new RegExp(`${ALLOWED} must include them`)],
 		["an unknown default level", { ...BOTH, PI_THINKING: "ultra" }, /PI_THINKING must be one of Pi's levels/],
 	]) assert.throws(() => loadModelChoices(settings), expected, label);
 });

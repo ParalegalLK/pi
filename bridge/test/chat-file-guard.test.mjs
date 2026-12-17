@@ -5,15 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { JUNIOR_SILVA_ONLY, named, setting } from "./names.mjs";
 
 const run = promisify(execFile);
 const dataRoot = await mkdtemp(path.join(os.tmpdir(), "junior-silva-file-guard-"));
 const artifactsRoot = path.join(dataRoot, "artifacts");
-process.env.JUNIOR_SILVA_DATA_ROOT = dataRoot;
-process.env.JUNIOR_SILVA_ARTIFACT_ROOT = artifactsRoot;
-process.env.JUNIOR_SILVA_PUBLIC_URL = "https://example.test";
-process.env.JUNIOR_SILVA_ARTIFACT_SECRET = "test-artifact-secret";
-delete process.env.JS_NATIVE_DEV;
+Object.assign(process.env, named({ JUNIOR_SILVA_DATA_ROOT: dataRoot, JUNIOR_SILVA_ARTIFACT_ROOT: artifactsRoot, JUNIOR_SILVA_PUBLIC_URL: "https://example.test", JUNIOR_SILVA_ARTIFACT_SECRET: "test-artifact-secret" }));
+delete process.env[setting("JS_NATIVE_DEV")];
 
 const { createChatFolders, readChatFile, readChatText, runInChat, updateChatFile } = await import("../core/chat-scope.mjs");
 const { extractDocumentText } = await import("../core/document-text.mjs");
@@ -213,7 +211,7 @@ test("an update rewrites this chat's file through the guard", async (t) => {
 	assert.equal(await readFile(secretJson, "utf8"), before);
 });
 
-test("no tool gives User B a file from User A's chat", async (t) => {
+test("no tool gives User B a file from User A's chat", JUNIOR_SILVA_ONLY, async (t) => {
 	quiet(t);
 	const before = await readFile(secretJson, "utf8");
 	await assertToolRefused("legal_validate_draft", { file_path: secretFile });
@@ -227,7 +225,7 @@ test("no tool gives User B a file from User A's chat", async (t) => {
 	assert.equal(await readFile(secretJson, "utf8"), before);
 });
 
-test("User B can't reach User A's artifacts or review files", async (t) => {
+test("User B can't reach User A's artifacts or review files", JUNIOR_SILVA_ONLY, async (t) => {
 	quiet(t);
 	const before = await readFile(secretContext, "utf8");
 	await refusedByGuard(() => readChatFile(secretContext));
@@ -251,7 +249,7 @@ test("the old shared artifacts folder is no longer readable", async (t) => {
 	await refusedByGuard(() => readChatFile(oldFile));
 });
 
-test("a forged review context can't reach another chat's files", async (t) => {
+test("a forged review context can't reach another chat's files", JUNIOR_SILVA_ONLY, async (t) => {
 	quiet(t);
 	const findings = [{ clause_number: "1", anchor_text: "The Supplier assigns all existing tools to the Client.", category: "commercial", title: "Tools" }];
 	const ownText = inWorkspace("forged-source.txt");
@@ -270,7 +268,7 @@ test("a forged review context can't reach another chat's files", async (t) => {
 	await assertToolRefused("review_record_checkpoint_outcome", { review_context_file: inPiFolder, outcome: "skip" });
 });
 
-test("tools still work on this chat's own files", async () => {
+test("tools still work on this chat's own files", JUNIOR_SILVA_ONLY, async () => {
 	const draft = inWorkspace("draft.md");
 	await writeFile(draft, "# Notice\nDate: [FILL]\n");
 	const checked = await toolOutput("legal_validate_draft", { file_path: draft });
@@ -287,14 +285,14 @@ test("tools still work on this chat's own files", async () => {
 	assert.equal(await readFile(published.artifact.local_path, "utf8"), await readFile(draft, "utf8"));
 });
 
-test("publishing refuses this chat's uploads", async (t) => {
+test("publishing refuses this chat's uploads", JUNIOR_SILVA_ONLY, async (t) => {
 	quiet(t);
 	const upload = path.join(chatB.folders.uploads, "uploaded.md");
 	await writeFile(upload, "# Uploaded\n");
 	await assertToolRefused("workbench_publish_artifact", { file_path: upload });
 });
 
-test("a full review works on this chat's own upload, and leaves no copies behind", async () => {
+test("a full review works on this chat's own upload, and leaves no copies behind", JUNIOR_SILVA_ONLY, async () => {
 	const agreement = path.join(chatB.folders.uploads, "agreement.txt");
 	await writeFile(agreement, "6.1 Ownership\nThe Supplier assigns all existing tools to the Client.\n");
 	const prepared = await toolOutput("review_prepare_document_set", { file_path: agreement, user_context: "Protect the Supplier." });
@@ -313,7 +311,7 @@ test("a full review works on this chat's own upload, and leaves no copies behind
 	assert.deepEqual(left.filter((name) => name.startsWith("source-")), [], "the renderer's copies must be removed");
 });
 
-test("text can be read from an image through standard input", async (t) => {
+test("text can be read from an image through standard input", JUNIOR_SILVA_ONLY, async (t) => {
 	const tools = await Promise.all(["tesseract", "pandoc", "soffice", "pdftoppm"].map((tool) => run("sh", ["-c", `command -v ${tool}`]).then(() => true, () => false)));
 	if (tools.includes(false)) return t.skip("the OCR tools aren't installed here");
 	const directory = await mkdtemp(path.join(os.tmpdir(), "junior-silva-ocr-"));
@@ -329,7 +327,7 @@ test("text can be read from an image through standard input", async (t) => {
 	assert.match(text, /Hello world paragraph/);
 });
 
-test("uploaded PDFs read the same every time, one after another", async () => {
+test("uploaded PDFs read the same every time, one after another", JUNIOR_SILVA_ONLY, async () => {
 	const notes = ["Plaint note", "Answer note", "Replication note"];
 	await Promise.all(notes.map((note, index) => writeFile(inWorkspace(`upload-${index}.pdf`), simplePdf(note))));
 	for (let round = 0; round < 3; round++) {
@@ -341,8 +339,8 @@ test("uploaded PDFs read the same every time, one after another", async () => {
 
 test("the native CLI can read any path, but publishing stays limited", async (t) => {
 	quiet(t);
-	process.env.JS_NATIVE_DEV = "1";
-	t.after(() => { delete process.env.JS_NATIVE_DEV; });
+	process.env[setting("JS_NATIVE_DEV")] = "1";
+	t.after(() => { delete process.env[setting("JS_NATIVE_DEV")]; });
 	assert.equal(await readChatText(secretFile), SECRET);
 	await assert.rejects(readChatFile(chatB.folders.workspace), { message: NOT_FOUND });
 	const { publishWorkspaceArtifact } = await import("../core/files.mjs");

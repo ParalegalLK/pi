@@ -10,6 +10,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { piRunArgs } from "../runner/docker-args.mjs";
 import { createSlotArgs } from "../runner/slots.mjs";
+import { bridgeContainer, named, network, piImage, prefix, profile, setting } from "./names.mjs";
 
 const runnerPath = fileURLToPath(new URL("../runner/server.mjs", import.meta.url));
 const fakeDocker = fileURLToPath(new URL("./fixtures/fake-docker.mjs", import.meta.url));
@@ -48,17 +49,19 @@ async function startRunner(t, settings = {}, { plant = [], prepare } = {}) {
 		env: {
 			PATH: process.env.PATH,
 			AGENT: process.env.AGENT,
-			JS_RUNNER_SECRET: SECRET,
-			JS_HOST_DATA_ROOT: HOST_DATA,
-			JS_RUNNER_HOST: "127.0.0.1",
-			JS_RUNNER_PORT: "0",
-			JS_DOCKER_BIN: fakeDocker,
 			DOCKER_HOST: `unix://${folder}/docker.sock`,
-			JS_START_GAP_MS: "0",
-			JS_START_TIMEOUT_MS: "5000",
-			JS_RUN_TIMEOUT_MS: "20000",
-			JS_SWEEP_INTERVAL_MS: "60000",
-			...settings,
+			...named({
+				JS_RUNNER_SECRET: SECRET,
+				JS_HOST_DATA_ROOT: HOST_DATA,
+				JS_RUNNER_HOST: "127.0.0.1",
+				JS_RUNNER_PORT: "0",
+				JS_DOCKER_BIN: fakeDocker,
+				JS_START_GAP_MS: "0",
+				JS_START_TIMEOUT_MS: "5000",
+				JS_RUN_TIMEOUT_MS: "20000",
+				JS_SWEEP_INTERVAL_MS: "60000",
+				...settings,
+			}),
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -114,14 +117,14 @@ function send(runner, method, route, { body, secret = SECRET, hangUpAfterFirstDa
 
 test("the runner refuses to start without a long enough secret, or without a plain data folder", async () => {
 	const cases = [
-		[{ JS_RUNNER_SECRET: "short" }, /JS_RUNNER_SECRET/],
-		[{ JS_RUNNER_SECRET: "" }, /JS_RUNNER_SECRET/],
-		[{ JS_HOST_DATA_ROOT: "" }, /JS_HOST_DATA_ROOT/],
-		[{ JS_HOST_DATA_ROOT: "relative/path" }, /host data folder/],
+		[{ JS_RUNNER_SECRET: "short" }, setting("JS_RUNNER_SECRET")],
+		[{ JS_RUNNER_SECRET: "" }, setting("JS_RUNNER_SECRET")],
+		[{ JS_HOST_DATA_ROOT: "" }, setting("JS_HOST_DATA_ROOT")],
+		[{ JS_HOST_DATA_ROOT: "relative/path" }, "host data folder"],
 	];
 	for (const [settings, reason] of cases) {
 		const child = spawn(process.execPath, [runnerPath], {
-			env: { PATH: process.env.PATH, AGENT: process.env.AGENT, JS_RUNNER_SECRET: SECRET, JS_HOST_DATA_ROOT: HOST_DATA, JS_RUNNER_PORT: "0", JS_DOCKER_BIN: "/no/docker/here", ...settings },
+			env: { PATH: process.env.PATH, AGENT: process.env.AGENT, ...named({ JS_RUNNER_SECRET: SECRET, JS_HOST_DATA_ROOT: HOST_DATA, JS_RUNNER_PORT: "0", JS_DOCKER_BIN: "/no/docker/here", ...settings }) },
 			stdio: ["ignore", "pipe", "pipe"],
 		});
 		let output = "";
@@ -130,7 +133,7 @@ test("the runner refuses to start without a long enough secret, or without a pla
 		const code = await exitCode(child);
 		if (code === "still running") child.kill("SIGKILL");
 		assert.equal(code, 1, `${JSON.stringify(settings)}: ${output}`);
-		assert.match(output, reason);
+		assert.ok(output.includes(reason), output);
 	}
 });
 
@@ -187,7 +190,7 @@ test("a run gets exactly the fixed Docker settings, the token only in its enviro
 	const body = runBody({ slot: 2, thinking: "high", prompt: "ok: the client's question" });
 	assert.equal((await send(runner, "POST", "/runs", { body })).status, 200);
 	const [run] = await calls(runner, "run");
-	assert.deepEqual([run.command, ...run.args], piRunArgs(body, { hostDataRoot: HOST_DATA, image: "junior-silva-pi:local", slots: 3, gatewayPort: 8127 }));
+	assert.deepEqual([run.command, ...run.args], piRunArgs(body, { hostDataRoot: HOST_DATA, image: piImage, slots: 3, gatewayPort: profile.port + 1 }));
 	assert.equal(run.tokenFromEnvironment, TOKEN);
 	assert.ok(!run.args.some((arg) => arg.includes(TOKEN)), "the token must not be on the command line");
 	assert.equal(run.prompt, "ok: the client's question");
@@ -214,7 +217,7 @@ test("when the bridge hangs up, the runner kills the container and frees the slo
 	const runner = await startRunner(t);
 	const body = runBody({ prompt: "slow: x" });
 	await send(runner, "POST", "/runs", { body, hangUpAfterFirstData: true });
-	assert.ok(await until(async () => (await calls(runner, "kill")).some((call) => call.args[0] === `js-run-${body.requestId}`)), "docker kill wasn't called");
+	assert.ok(await until(async () => (await calls(runner, "kill")).some((call) => call.args[0] === `${prefix}-run-${body.requestId}`)), "docker kill wasn't called");
 	assert.ok(await until(() => /ended: exit 137, stopped/.test(runner.output())), runner.output());
 	assert.equal((await send(runner, "POST", "/runs", { body: runBody() })).status, 200, "the slot must be free again");
 });
@@ -229,7 +232,7 @@ test("the bridge's Stop kills the container, and the run's own answer then ends 
 	const result = await running;
 	assert.equal(result.body.toString(), "started\n");
 	assert.deepEqual(result.trailers, { "x-run-exit": "137", "x-run-reason": "stopped" });
-	assert.ok((await calls(runner, "kill")).some((call) => call.args[0] === `js-run-${body.requestId}`), "docker kill wasn't called");
+	assert.ok((await calls(runner, "kill")).some((call) => call.args[0] === `${prefix}-run-${body.requestId}`), "docker kill wasn't called");
 	assert.match(runner.output(), new RegExp(`run ${body.requestId}: the bridge asked to stop it`));
 	assert.equal((await send(runner, "POST", "/runs", { body: runBody() })).status, 200, "the slot must be free again");
 });
@@ -291,16 +294,16 @@ test("a busy slot, the same request twice, and too many runs for one user are re
 });
 
 test("leftover Pi containers are removed at start, and lost ones on each sweep, but never a running one", async (t) => {
-	const runner = await startRunner(t, { JS_SWEEP_INTERVAL_MS: "300" }, { plant: ["js-run-leftover-1", "js-run-leftover-2"] });
+	const runner = await startRunner(t, { JS_SWEEP_INTERVAL_MS: "300" }, { plant: [`${prefix}-run-leftover-1`, `${prefix}-run-leftover-2`] });
 	const [atStart] = await calls(runner, "rm");
-	assert.deepEqual(atStart?.args.slice(1).sort(), ["js-run-leftover-1", "js-run-leftover-2"]);
+	assert.deepEqual(atStart?.args.slice(1).sort(), [`${prefix}-run-leftover-1`, `${prefix}-run-leftover-2`]);
 	assert.match(runner.output(), /removed 2 leftover Pi containers/);
 	const body = runBody({ prompt: "slow: x" });
 	void send(runner, "POST", "/runs", { body });
 	assert.ok(await until(async () => (await calls(runner, "run")).length === 1));
-	await writeFile(path.join(runner.folder, "leftovers", "js-run-lost"), "");
-	assert.ok(await until(async () => (await calls(runner, "rm")).some((call) => call.args.includes("js-run-lost"))), "a lost container must be swept");
-	assert.ok(!(await calls(runner, "rm")).some((call) => call.args.includes(`js-run-${body.requestId}`)), "a running one must never be swept");
+	await writeFile(path.join(runner.folder, "leftovers", `${prefix}-run-lost`), "");
+	assert.ok(await until(async () => (await calls(runner, "rm")).some((call) => call.args.includes(`${prefix}-run-lost`))), "a lost container must be swept");
+	assert.ok(!(await calls(runner, "rm")).some((call) => call.args.includes(`${prefix}-run-${body.requestId}`)), "a running one must never be swept");
 });
 
 test("runs started together are spaced apart", async (t) => {
@@ -315,7 +318,7 @@ test("Pi's error output isn't logged, but Docker's own start error is", async (t
 	assert.equal((await send(runner, "POST", "/runs", { body: runBody({ prompt: "stderr: x" }) })).body.toString(), "done\n");
 	const failed = await send(runner, "POST", "/runs", { body: runBody({ prompt: "cannot-start: x" }) });
 	assert.deepEqual(failed.trailers, { "x-run-exit": "125", "x-run-reason": "done" });
-	assert.ok(await until(() => /couldn't start: docker: Error response from daemon: network js-slot-9 not found/.test(runner.output())), runner.output());
+	assert.ok(await until(() => runner.output().includes("couldn't start: docker: Error response from daemon: network js-slot-9 not found")), runner.output());
 	assert.doesNotMatch(runner.output(), /PRIVATE CLIENT TEXT/);
 });
 
@@ -333,7 +336,7 @@ test("on a stop signal, the runner kills its runs and exits", async (t) => {
 	assert.ok(await until(async () => (await calls(runner, "run")).length === 1));
 	runner.child.kill("SIGTERM");
 	assert.equal(await exitCode(runner.child), 0);
-	assert.ok((await calls(runner, "kill")).some((call) => call.args[0] === `js-run-${body.requestId}`));
+	assert.ok((await calls(runner, "kill")).some((call) => call.args[0] === `${prefix}-run-${body.requestId}`));
 });
 
 const networkCalls = async (runner, action, slotName) =>
@@ -342,38 +345,38 @@ const networkCalls = async (runner, action, slotName) =>
 test("at start, the runner creates the slot networks with the plan's settings, and connects the bridge at .2 on each", async (t) => {
 	const runner = await startRunner(t);
 	assert.deepEqual((await networkCalls(runner, "create")).map((call) => [call.command, ...call.args]), [1, 2, 3].map((slot) => createSlotArgs(slot)));
-	assert.deepEqual((await networkCalls(runner, "connect")).map((call) => call.args), [1, 2, 3].map((slot) => ["connect", "--ip", `10.89.${slot}.2`, `js-slot-${slot}`, "junior-silva-v2"]));
-	assert.match(runner.output(), /created js-slot-1/);
-	assert.match(runner.output(), /connected the bridge to js-slot-3 at 10\.89\.3\.2/);
+	assert.deepEqual((await networkCalls(runner, "connect")).map((call) => call.args), [1, 2, 3].map((slot) => ["connect", "--ip", `${network}.${slot}.2`, `${prefix}-slot-${slot}`, bridgeContainer]));
+	assert.ok(runner.output().includes(`created ${prefix}-slot-1`));
+	assert.ok(runner.output().includes(`connected the bridge to ${prefix}-slot-3 at ${network}.3.2`));
 	assert.equal((await send(runner, "GET", "/health")).status, 200);
 });
 
 test("a slot network with a wrong setting is refused, never used or deleted, and the other slots still work", async (t) => {
 	const runner = await startRunner(t, {}, {
 		prepare: async (folder) => {
-			const wrong = { Name: "js-slot-2", Driver: "bridge", Internal: true, EnableIPv6: false, Options: {}, IPAM: { Config: [{ Subnet: "10.89.2.0/24" }] }, Labels: { "js.slot": "1" } };
+			const wrong = { Name: `${prefix}-slot-2`, Driver: "bridge", Internal: true, EnableIPv6: false, Options: {}, IPAM: { Config: [{ Subnet: `${network}.2.0/24` }] }, Labels: { [`${prefix}.slot`]: "1" } };
 			await mkdir(path.join(folder, "networks"), { recursive: true });
-			await writeFile(path.join(folder, "networks", "js-slot-2.json"), JSON.stringify(wrong));
+			await writeFile(path.join(folder, "networks", `${prefix}-slot-2.json`), JSON.stringify(wrong));
 		},
 	});
 	const health = await send(runner, "GET", "/health");
 	assert.equal(health.status, 503);
 	assert.equal(health.json().slotsReady, 2);
-	assert.deepEqual(health.json().problems, ["js-slot-2 can't be used: its gateway mode isn't isolated, so Pi could reach the server"]);
+	assert.deepEqual(health.json().problems, [`${prefix}-slot-2 can't be used: its gateway mode isn't isolated, so Pi could reach the server`]);
 	const refused = await send(runner, "POST", "/runs", { body: runBody({ slot: 2 }) });
 	assert.equal(refused.status, 503);
-	assert.match(refused.json().error, /js-slot-2 can't be used/);
+	assert.ok(refused.json().error.includes(`${prefix}-slot-2 can't be used`));
 	assert.equal((await send(runner, "POST", "/runs", { body: runBody({ slot: 1 }) })).status, 200);
 	assert.equal((await calls(runner, "run")).length, 1, "only slot 1's run started");
 	assert.deepEqual(await networkCalls(runner, "rm"), [], "a wrong network must never be deleted");
-	assert.deepEqual(await networkCalls(runner, "connect", "js-slot-2"), [], "the bridge must not join a wrong network");
+	assert.deepEqual(await networkCalls(runner, "connect", `${prefix}-slot-2`), [], "the bridge must not join a wrong network");
 });
 
 test("a bridge that dropped off a slot is reconnected before the next run on it", async (t) => {
 	const runner = await startRunner(t);
-	await rm(path.join(runner.folder, "attached", "js-slot-1"));
+	await rm(path.join(runner.folder, "attached", `${prefix}-slot-1`));
 	assert.equal((await send(runner, "POST", "/runs", { body: runBody({ slot: 1 }) })).status, 200);
-	const connects = await networkCalls(runner, "connect", "js-slot-1");
+	const connects = await networkCalls(runner, "connect", `${prefix}-slot-1`);
 	const [run] = await calls(runner, "run");
 	assert.equal(connects.length, 2, "connected at start, and again before the run");
 	assert.ok(connects[1].at <= run.at, "reconnected before Pi started");
@@ -381,20 +384,20 @@ test("a bridge that dropped off a slot is reconnected before the next run on it"
 
 test("a bridge that dropped off a slot is reconnected on the next sweep", async (t) => {
 	const runner = await startRunner(t, { JS_SWEEP_INTERVAL_MS: "300" });
-	await rm(path.join(runner.folder, "attached", "js-slot-2"));
-	assert.ok(await until(async () => (await networkCalls(runner, "connect", "js-slot-2")).length === 2), "the sweep must reconnect it");
+	await rm(path.join(runner.folder, "attached", `${prefix}-slot-2`));
+	assert.ok(await until(async () => (await networkCalls(runner, "connect", `${prefix}-slot-2`)).length === 2), "the sweep must reconnect it");
 });
 
 test("a bridge on a slot at the wrong address is moved to .2", async (t) => {
 	const runner = await startRunner(t, {}, {
 		prepare: async (folder) => {
 			await mkdir(path.join(folder, "attached"), { recursive: true });
-			await writeFile(path.join(folder, "attached", "js-slot-1"), "10.89.1.9");
+			await writeFile(path.join(folder, "attached", `${prefix}-slot-1`), `${network}.1.9`);
 		},
 	});
-	const moves = (await calls(runner, "network")).filter((call) => call.args.includes("js-slot-1") && ["disconnect", "connect"].includes(call.args[0]));
+	const moves = (await calls(runner, "network")).filter((call) => call.args.includes(`${prefix}-slot-1`) && ["disconnect", "connect"].includes(call.args[0]));
 	assert.deepEqual(moves.map((call) => call.args[0]), ["disconnect", "connect"]);
-	assert.equal(await readFile(path.join(runner.folder, "attached", "js-slot-1"), "utf8"), "10.89.1.2");
+	assert.equal(await readFile(path.join(runner.folder, "attached", `${prefix}-slot-1`), "utf8"), `${network}.1.2`);
 });
 
 test("with no bridge container, the slots aren't ready and runs are refused", async (t) => {
@@ -402,7 +405,7 @@ test("with no bridge container, the slots aren't ready and runs are refused", as
 	const health = await send(runner, "GET", "/health");
 	assert.equal(health.status, 503);
 	assert.equal(health.json().slotsReady, 0);
-	assert.deepEqual([...new Set(health.json().problems)], ["the bridge container junior-silva-v2 isn't there"]);
+	assert.deepEqual([...new Set(health.json().problems)], [`the bridge container ${bridgeContainer} isn't there`]);
 	assert.equal((await send(runner, "POST", "/runs", { body: runBody() })).status, 503);
 	assert.deepEqual(await calls(runner, "run"), []);
 });

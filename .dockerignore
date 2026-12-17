@@ -20,5 +20,7 @@ junior-silva
 *.log
 .vscode
 .idea
+# Not needed to build Pi. A change in scripts/ would build Pi and its model list again.
 scripts/js-*
+scripts/test-agent.sh
 scripts/spike
