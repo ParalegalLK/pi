@@ -1,9 +1,14 @@
 // The exact `docker run` arguments for one Pi run (task/plan.md, sections 3.5 and 3.10; task P3.5).
 // Everything comes from fixed settings or checked inputs, so nothing free-form from the bridge or Pi
 // reaches Docker. The run token is never on the command line: `-e JS_RUN_TOKEN` takes its value from
-// the docker command's own environment.
+// the docker command's own environment. The agent's profile gives only the names and the network; the walls
+// and the limits below are the same for every agent.
+import { agent } from "../core/environment.mjs";
+import { bridgeAddress, piAddress, slotNetwork } from "./slots.mjs";
 
-export const RUN_LABEL = "js.run=1";
+const { prefix } = agent.sandbox;
+export const RUN_LABEL = `${prefix}.run=1`;
+export const RUN_NAME_START = `${prefix}-run-`;
 
 const HASH = /^[0-9a-f]{32}$/;
 const REQUEST_ID = /^chatcmpl-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -21,7 +26,7 @@ function check(ok, message) {
 }
 
 export function containerName(requestId) {
-	return `js-run-${requestId}`;
+	return `${RUN_NAME_START}${requestId}`;
 }
 
 // run: { requestId, userHash, chatHash, slot, provider, model, thinking? }
@@ -49,7 +54,7 @@ export function piRunArgs(run, settings) {
 		"run", "--rm", "-i", "--pull", "never",
 		"--name", containerName(requestId), "--label", RUN_LABEL,
 		"--runtime", "runsc",
-		"--network", `js-slot-${slot}`, "--ip", `10.89.${slot}.3`, "--hostname", "js-run",
+		"--network", slotNetwork(slot), "--ip", piAddress(slot), "--hostname", `${prefix}-run`,
 		"--user", "1000:1000", "--workdir", "/app",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only",
@@ -63,11 +68,11 @@ export function piRunArgs(run, settings) {
 		...mount("workspace", false),
 		...mount("sessions", false),
 		"-e", "JS_RUN_TOKEN",
-		"-e", `JS_GATEWAY_URL=http://10.89.${slot}.2:${gatewayPort}`,
+		"-e", `JS_GATEWAY_URL=http://${bridgeAddress(slot)}:${gatewayPort}`,
 		"-e", `JS_CHAT_ROOT=${chatRoot}`,
 		"-e", `JS_REQUEST_ID=${requestId}`,
 		image,
-		"--mode", "json", "--approve", "--session-id", `junior-silva-v2-${chatHash}`,
+		"--mode", "json", "--approve", "--session-id", `${agent.sessionPrefix}${chatHash}`,
 		"--provider", provider, "--model", model,
 	];
 	if (thinking !== undefined) args.push("--thinking", thinking);

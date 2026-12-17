@@ -16,9 +16,7 @@ export const BUSY_TEXT = `${agent.name} is busy with other requests right now. P
 
 // The address Pi's container has on its slot. The runner gives it with --ip (runner/docker-args.mjs),
 // and the run token is tied to it, so the token only works from that slot's Pi.
-export function piAddress(slot) {
-	return `10.89.${slot}.3`;
-}
+export { piAddress } from "../runner/slots.mjs";
 
 // The slots a run takes one of, from 1 to count. When all are busy, a run waits in line, first come
 // first served, until a slot is freed, its message is stopped, or waitMs passes.

@@ -7,7 +7,7 @@ import { bearerToken, plainAddress, runForToken } from "./run-tokens.mjs";
 
 // Pi's own door into the bridge, for its tool calls only. It's never published: LibreChat, browsers
 // and downloads use the public port instead.
-export const GATEWAY_PORT = Number(env("JS_GATEWAY_PORT", String(Number(env("JUNIOR_SILVA_PORT", "8126")) + 1)));
+export const GATEWAY_PORT = Number(env("JS_GATEWAY_PORT", String(Number(env("JUNIOR_SILVA_PORT", String(agent.port))) + 1)));
 const GATEWAY_HOST = env("JS_GATEWAY_HOST", "127.0.0.1");
 const MAX_CALL_BYTES = 4 * 1024 * 1024;
 const MAX_CALLS_AT_ONCE = 16;
@@ -28,10 +28,11 @@ export function modelCallRoute(method, url) {
 	return match ? { provider: "google", pathModel: match[1] } : undefined;
 }
 
-// Pi's containers will live on 10.89.<slot>.0/24 networks (P3). The network a connection arrived on
-// is decided by the bridge's own address, so the caller can't fake it.
+// Pi's containers live on the agent's own slot networks, such as 10.89.<slot>.0/24. The network a connection
+// arrived on is decided by the bridge's own address, so the caller can't fake it.
+const SLOT_ADDRESS = new RegExp(`^${agent.sandbox.network.replace(".", "\\.")}\\.\\d{1,3}\\.\\d{1,3}$`);
 export function arrivedOnPiNetwork(localAddress) {
-	return /^10\.89\.\d{1,3}\.\d{1,3}$/.test(plainAddress(localAddress));
+	return SLOT_ADDRESS.test(plainAddress(localAddress));
 }
 
 // Until P3, Pi runs inside the bridge's container, so its calls arrive locally.

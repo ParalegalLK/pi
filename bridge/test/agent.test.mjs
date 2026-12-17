@@ -49,6 +49,18 @@ test("the profile names the extensions that are there, and Pi's start-up script 
 	assert.deepEqual([...script.matchAll(/--extension "\$EXTENSIONS\/([^"]+)"/g)].map((match) => match[1]), agent.extensions);
 });
 
+test("the profile's names and numbers have the form Docker and the gateway need", () => {
+	const { network, prefix, bridgeContainer, runnerName, runnerPort, piImage, runTimeoutMs } = agent.sandbox;
+	assert.match(network, /^10\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/, "the first two numbers of a private network");
+	assert.match(prefix, /^[a-z]{2,8}$/);
+	for (const name of [bridgeContainer, runnerName, agent.chatModel]) assert.match(name, /^[a-z0-9][a-z0-9-]{0,62}$/);
+	assert.match(piImage, /^[a-z0-9-]+:[a-z0-9.-]+$/);
+	assert.match(agent.sessionPrefix, /^[a-z0-9-]+-$/);
+	for (const port of [agent.port, agent.port + 1, runnerPort]) assert.ok(Number.isInteger(port) && port > 1024 && port < 65_536);
+	assert.equal(new Set([agent.port, agent.port + 1, runnerPort]).size, 3, "the chat server, the gateway and the runner have their own ports");
+	assert.ok(runTimeoutMs >= agent.replyTimeoutMs + 60_000, "the bridge ends a reply before the runner does");
+});
+
 test("every tool has the code that runs it, and the other way round", async () => {
 	const { handlers, tools } = await import(path.join(agentFolder, "tools", "index.mjs"));
 	assert.deepEqual(tools.map((tool) => tool.name).sort(), [...handlers.keys()].sort());

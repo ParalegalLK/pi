@@ -20,9 +20,9 @@ import { bearerToken, createRunToken, revokeRunToken } from "./run-tokens.mjs";
 import { recordPiUsage } from "./usage-ledger.mjs";
 import { addAssistantUsage, addModelUsage, createModelUsage, createUsageTotals, openAiUsage, requestsStreamUsage, sumOpenAiUsage } from "./usage.mjs";
 
-const PORT = Number(env("JUNIOR_SILVA_PORT", "8126"));
+const PORT = Number(env("JUNIOR_SILVA_PORT", String(agent.port)));
 const HOST = env("JUNIOR_SILVA_BIND_HOST", "127.0.0.1");
-const MODEL = env("JUNIOR_SILVA_MODEL_NAME", "junior-silva-v2");
+const MODEL = env("JUNIOR_SILVA_MODEL_NAME", agent.chatModel);
 const API_KEY = requiredEnv("JUNIOR_SILVA_API_KEY");
 const MAX_BODY = Number(env("JUNIOR_SILVA_MAX_BODY_BYTES", String(60 * 1024 * 1024)));
 const MAX_FILE = Number(env("JUNIOR_SILVA_MAX_FILE_BYTES", String(50 * 1024 * 1024)));
@@ -621,10 +621,10 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, onThink
 	const sessionSizesBefore = await sessionFileSizes(chat.folders.sessions);
 	const startedAt = Date.now();
 	const thoughtController = createThoughtController(onProgress);
-	// A whole reply's limit: 45 minutes, so a long translation can be checked until it's done. The
+	// A whole reply's limit: 45 minutes for Junior Silva, so a long translation can be checked until it's done. The
 	// runner's own limit (JS_RUN_TIMEOUT_MS) is a minute longer, so this one always comes first.
-	const timeoutMs = Number(env("JUNIOR_SILVA_PI_TIMEOUT_MS", "2700000"));
-	// For tools that wait (services/translator.mjs): a translation still running near this time is
+	const timeoutMs = Number(env("JUNIOR_SILVA_PI_TIMEOUT_MS", String(agent.replyTimeoutMs)));
+	// For tools that wait (the agent's tools/translator.mjs): a translation still running near this time is
 	// handed back with its task_id, so the answer is written before the run is stopped.
 	chat.runEndsAt = startedAt + timeoutMs;
 	const cleanUps = [];
@@ -877,7 +877,7 @@ const modelChoices = loadModelChoices();
 if (PI_EXECUTOR !== "container" && PI_EXECUTOR !== "local") throw new Error(`${settingName("JS_PI_EXECUTOR")} must be container or local.`);
 if (PI_EXECUTOR === "local" && env("JS_ALLOW_LOCAL_PI") !== "1") throw new Error(`${settingName("JS_PI_EXECUTOR")}=local runs Pi inside the bridge, next to its keys and every chat's files, so it's for development only. Set ${settingName("JS_ALLOW_LOCAL_PI")}=1 to use it anyway.`);
 if (PI_EXECUTOR === "container") {
-	if (!/^http:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/?$/.test(RUNNER_URL)) throw new Error(`${settingName("JS_RUNNER_URL")} must be the runner's http address, such as http://junior-silva-runner:8128.`);
+	if (!/^http:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/?$/.test(RUNNER_URL)) throw new Error(`${settingName("JS_RUNNER_URL")} must be the runner's http address, such as http://${agent.sandbox.runnerName}:${agent.sandbox.runnerPort}.`);
 	if (RUNNER_SECRET.length < 32) throw new Error(`${settingName("JS_RUNNER_SECRET")} must be set, with at least 32 characters.`);
 	if (!Number.isInteger(SLOT_COUNT) || SLOT_COUNT < 1 || SLOT_COUNT > 254) throw new Error(`${settingName("JS_SLOTS")} must be a whole number from 1 to 254, the same as the runner's.`);
 	if (!Number.isInteger(SLOT_WAIT_MS) || SLOT_WAIT_MS < 0) throw new Error(`${settingName("JS_SLOT_WAIT_MS")} must be a whole number of milliseconds.`);
@@ -923,10 +923,10 @@ const server = createServer(async (req, res) => {
 			if (!uploadText.instruction && !uploadText.files.length && !candidates.length) return json(res, 400, { error: { message: "A user message or document is required", type: "invalid_request_error" } });
 			const id = `chatcmpl-${randomUUID()}`;
 			// The raw LibreChat IDs stay in this process: Pi's runner is sent explicit fields, never the chat.
-			// Tools reach it through the chat, and RAG's research adds its tokens to it (services/rag.mjs).
+			// Tools reach it through the chat, and RAG's research adds its tokens to it (the agent's tools/rag.mjs).
 			metering = { requestId: id, ...requestIdentity(req.headers), toolUsage: [], live: createModelUsage() };
 			const chat = { ...scope, folders: await createChatFolders(scope), metering };
-			const sessionId = `junior-silva-v2-${key}`;
+			const sessionId = `${agent.sessionPrefix}${key}`;
 			// The message's trace sits outside every chat's folders, so no Pi can read it. The chat's
 			// key is its hash, and the model and level are the ones the user chose.
 			trace = createRequestTrace({ requestId: id, sessionId, conversationKey: key, source: "openai", model: choice.model, provider: choice.provider, thinking: choice.thinking });

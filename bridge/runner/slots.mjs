@@ -1,25 +1,32 @@
 // The slot networks (task/plan.md, section 3.6; task P3.6). A slot is a small private network for one
-// Pi container at a time: Pi at 10.89.<slot>.3 and the bridge at .2, and nothing else. Internal means
-// no internet. The isolated gateway mode means the server itself has no address on the network, so Pi
-// can't reach the server's ports. The runner creates the slots once, checks them, and keeps the bridge
-// connected to every one.
+// Pi container at a time: Pi at .3 and the bridge at .2, and nothing else. Each agent has its own networks,
+// such as 10.89.<slot>.0/24 for Junior Silva (sandbox in its profile). Internal means no internet. The
+// isolated gateway mode means the server itself has no address on the network, so Pi can't reach the
+// server's ports. The runner creates the slots once, checks them, and keeps the bridge connected to every one.
+import { agent } from "../core/environment.mjs";
 
+const { network: agentNetwork, prefix } = agent.sandbox;
+const SLOT_LABEL = `${prefix}.slot`;
 const GATEWAY_MODE = "com.docker.network.bridge.gateway_mode_ipv4";
 
 export function slotNetwork(slot) {
-	return `js-slot-${slot}`;
+	return `${prefix}-slot-${slot}`;
 }
 
 export function slotSubnet(slot) {
-	return `10.89.${slot}.0/24`;
+	return `${agentNetwork}.${slot}.0/24`;
 }
 
 export function bridgeAddress(slot) {
-	return `10.89.${slot}.2`;
+	return `${agentNetwork}.${slot}.2`;
+}
+
+export function piAddress(slot) {
+	return `${agentNetwork}.${slot}.3`;
 }
 
 export function createSlotArgs(slot) {
-	return ["network", "create", "--driver", "bridge", "--internal", "--opt", `${GATEWAY_MODE}=isolated`, "--subnet", slotSubnet(slot), "--label", "js.slot=1", slotNetwork(slot)];
+	return ["network", "create", "--driver", "bridge", "--internal", "--opt", `${GATEWAY_MODE}=isolated`, "--subnet", slotSubnet(slot), "--label", `${SLOT_LABEL}=1`, slotNetwork(slot)];
 }
 
 // Why an existing network can't be used as this slot, or undefined when it's exactly right.
@@ -31,7 +38,7 @@ export function slotNetworkProblem(network, slot) {
 	if (network.EnableIPv6 === true) return "it has IPv6 turned on";
 	const subnets = (network.IPAM?.Config ?? []).map((config) => config.Subnet);
 	if (subnets.length !== 1 || subnets[0] !== slotSubnet(slot)) return `its address range isn't ${slotSubnet(slot)}`;
-	if (network.Labels?.["js.slot"] !== "1") return "it isn't labelled as a slot";
+	if (network.Labels?.[SLOT_LABEL] !== "1") return "it isn't labelled as a slot";
 	return undefined;
 }
 

@@ -78,6 +78,7 @@ services:
     restart: unless-stopped
     # No env_file, so the runner never gets the API keys in .env.
     environment:
+      AGENT: ${AGENT:?Set AGENT in .env}
       JS_RUNNER_SECRET: ${JS_RUNNER_SECRET:?Set JS_RUNNER_SECRET in .env}
       JS_HOST_DATA_ROOT: ${JS_HOST_DATA_ROOT:?Set JS_HOST_DATA_ROOT in .env}
       JS_BRIDGE_CONTAINER: junior-silva-v2

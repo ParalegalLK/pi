@@ -193,6 +193,8 @@ echo "INFO  [settings] compose files: ${COMPOSE_FILES[*]}"
 SLOTS="$(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^JS_SLOTS=//p')"
 GATEWAY_PORT="$(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^JS_GATEWAY_PORT=//p')"
 PI_IMAGE="$(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^JS_PI_IMAGE=//p')"
+# Which agent this stack runs. The runs from the bridge image below need it too.
+AGENT="$(inspect "$BRIDGE" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^AGENT=//p' | tail -n 1)"
 SLOTS="${SLOTS:-3}"; GATEWAY_PORT="${GATEWAY_PORT:-8127}"; PI_IMAGE="${PI_IMAGE:-junior-silva-pi:local}"
 # The default model the stack runs with (P3.17), and every model users may pick (P3.18). The proxy attacks
 # run once for each allowed model, picked per message. The attack model answers in that model's format.
@@ -365,7 +367,7 @@ print(json.dumps({"requestId": f"chatcmpl-{uuid.uuid4()}", "userHash": sys.argv[
     "settings": {"hostDataRoot": sys.argv[4], "image": sys.argv[5], "slots": int(sys.argv[6]), "gatewayPort": int(sys.argv[7])},
     "name": f"js-check-probe-{sys.argv[8]}", "entrypoint": "node", "command": ["--input-type=module", "-", sys.argv[9]]}))' \
 	"$PROBE_B" "$PROBE_CHAT_B" "$PROBE_SLOT" "$DATA_ROOT" "$PI_IMAGE" "$SLOTS" "$GATEWAY_PORT" "$RUN_ID" "$probe_input")"
-mapfile -d '' PROBE_ARGS < <(docker run --rm --network none --entrypoint node "$BRIDGE_IMAGE" "$ISO/probe-args.mjs" "$args_input")
+mapfile -d '' PROBE_ARGS < <(docker run --rm --network none -e AGENT="$AGENT" --entrypoint node "$BRIDGE_IMAGE" "$ISO/probe-args.mjs" "$args_input")
 [ "${#PROBE_ARGS[@]}" -gt 10 ] || record FAIL sandbox-users "the probe's Docker settings could not be built"
 probe_output="$(JS_RUN_TOKEN="$(hex 32)" timeout 180 docker "${PROBE_ARGS[@]}" < "$ISO/probe.mjs" 2>&1)"
 probe_lines=0
@@ -543,7 +545,7 @@ status="$(chat "$WORK/f2.json" "$USER_B" "iso-$RUN_ID-f2" "ISO-HELLO $(mark f2) 
 check fail-closed "Pi image missing: the chat gets the usual error, and no container runs" "500 0" "$status $(pi_containers)"
 docker compose up -d --no-deps "$RUNNER" >/dev/null 2>&1
 wait_until 120 runner_ready && runner_changed=0 || record FAIL fail-closed "the runner didn't come back ready with its normal settings"
-unit="$(docker run --rm --network none --user 1000:1000 --tmpfs /tmp --tmpfs /data:uid=1000 -e JUNIOR_SILVA_API_KEY=test-only -e JUNIOR_SILVA_PUBLIC_URL=http://127.0.0.1:8132 \
+unit="$(docker run --rm --network none --user 1000:1000 --tmpfs /tmp --tmpfs /data:uid=1000 -e AGENT="$AGENT" -e JUNIOR_SILVA_API_KEY=test-only -e JUNIOR_SILVA_PUBLIC_URL=http://127.0.0.1:8132 \
 	--entrypoint node "$BRIDGE_IMAGE" --test --test-name-pattern="refuses to start|health reports gVisor" \
 	bridge/test/runner.test.mjs bridge/test/container-runs.test.mjs bridge/test/chat-scope.test.mjs bridge/test/download-links.test.mjs bridge/test/chat-context.test.mjs 2>&1)"
 check fail-closed "gVisor missing, and missing or weak secrets: their tests pass (runner, bridge, identity, links, model setup)" "7 0" "$(printf '%s\n' "$unit" | sed -n 's/^ℹ pass //p') $(printf '%s\n' "$unit" | sed -n 's/^ℹ fail //p')"

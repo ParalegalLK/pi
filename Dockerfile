@@ -116,11 +116,13 @@ ENTRYPOINT ["/app/deploy/pi-entrypoint.sh"]
 FROM ${NODE_IMAGE} AS runner
 COPY --from=docker:29.9.2-cli@sha256:5e6baf67325a79f64ed3bed6863954d5e05d0f3d4e57cbdb14809346814bbfdb /usr/local/bin/docker /usr/local/bin/docker
 WORKDIR /app
+# The agent's profile gives the names and the network. It's plain data, with no keys (bridge/core/agent.mjs).
+COPY bridge/core/agent.mjs bridge/core/environment.mjs ./bridge/core/
+COPY agents/junior-silva/profile.mjs ./agents/junior-silva/
 COPY bridge/runner ./bridge/runner
 ENV NODE_ENV=production
 USER node
-EXPOSE 8128
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.JS_RUNNER_PORT||8128)+'/health',{headers:{authorization:'Bearer '+process.env.JS_RUNNER_SECRET}}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["node", "bridge/runner/health.mjs"]
 CMD ["node", "bridge/runner/server.mjs"]
 
 # Stage 4: the bridge image. Keep it last: `docker compose build` builds the last stage.
@@ -136,6 +138,5 @@ COPY Overview.md ./Overview.md
 RUN mkdir -p /data/artifacts /data/uploads /data/sessions /data/pi-agent && chown -R node:node /data
 USER node
 
-EXPOSE 8126
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:8126/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["node", "bridge/server/health.mjs"]
 CMD ["node", "bridge/server/openai.mjs"]

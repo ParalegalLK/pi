@@ -25,7 +25,7 @@ function visibleResponse(value) {
 }
 
 // The translator's tokens go into this reply's meter, which the bridge adds to what LibreChat is told
-// (server/openai.mjs), as RAG's do (services/rag.mjs). Native CLI runs have no meter.
+// (server/openai.mjs), as RAG's do (rag.mjs). Native CLI runs have no meter.
 function addToMeter(usage) {
 	if (usage && typeof usage === "object") currentChat().metering?.toolUsage?.push(usage);
 }

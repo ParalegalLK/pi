@@ -9,6 +9,29 @@ export default {
 	logName: "junior-silva-v2",
 	// The product name in the token usage records. The billing knows it, so it must not change.
 	usageProduct: "junior-silva",
+	// The model name LibreChat calls, and the chat server's port. The tool gateway uses the next port. These
+	// and the numbers below are what is used when .env says nothing else.
+	chatModel: "junior-silva-v2",
+	port: 8126,
+	// How long one reply may take: 45 minutes.
+	replyTimeoutMs: 2_700_000,
+	// The start of Pi's session names. Older chats are found by it, so it must not change.
+	sessionPrefix: "junior-silva-v2-",
+	// Where the bridge, the runner and the Pi containers live. No two agents may share a network, a prefix or a
+	// name, so both can run on one machine. The limits and the walls of a Pi container are not set here: they
+	// are the same for every agent (bridge/runner/docker-args.mjs).
+	sandbox: {
+		// The first two numbers of the slot networks: slot 1 is 10.89.1.x.
+		network: "10.89",
+		// The start of Docker names and labels: js-slot-1, js-run-<request>.
+		prefix: "js",
+		bridgeContainer: "junior-silva-v2",
+		runnerName: "junior-silva-runner",
+		runnerPort: 8128,
+		piImage: "junior-silva-pi:local",
+		// 46 minutes: a minute more than replyTimeoutMs, so the bridge always ends a reply first.
+		runTimeoutMs: 2_760_000,
+	},
 	// The type in an error answer to LibreChat.
 	errorType: "junior_silva_error",
 	// How the tool server introduces itself to Pi. Its tools are in tools/index.mjs.

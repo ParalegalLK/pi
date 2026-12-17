@@ -8,7 +8,8 @@ import { spawn } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
-import { containerName, piRunArgs, RUN_LABEL } from "./docker-args.mjs";
+import { agent, settingName } from "../core/environment.mjs";
+import { containerName, piRunArgs, RUN_LABEL, RUN_NAME_START } from "./docker-args.mjs";
 import { ensureSlot, slotNetwork } from "./slots.mjs";
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
@@ -16,22 +17,22 @@ const RUN_TOKEN = /^[0-9a-f]{64}$/;
 const STOP_ROUTE = /^\/runs\/(chatcmpl-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/stop$/;
 
 function setting(name, fallback) {
-	const value = process.env[name];
+	const value = process.env[settingName(name)];
 	return value === undefined || value === "" ? fallback : value;
 }
 
 function wholeNumber(name, fallback) {
 	const value = Number(setting(name, String(fallback)));
-	if (!Number.isInteger(value) || value < 0) throw new Error(`${name} must be a whole number`);
+	if (!Number.isInteger(value) || value < 0) throw new Error(`${settingName(name)} must be a whole number`);
 	return value;
 }
 
 function log(message) {
-	console.log(`[junior-silva-runner] ${message}`);
+	console.log(`[${agent.sandbox.runnerName}] ${message}`);
 }
 
 function refuseToStart(message) {
-	console.error(`[junior-silva-runner] ${message}. The runner did not start.`);
+	console.error(`[${agent.sandbox.runnerName}] ${message}. The runner did not start.`);
 	process.exit(1);
 }
 
@@ -40,31 +41,31 @@ try {
 	config = {
 		secret: setting("JS_RUNNER_SECRET", ""),
 		host: setting("JS_RUNNER_HOST", "0.0.0.0"),
-		port: wholeNumber("JS_RUNNER_PORT", 8128),
+		port: wholeNumber("JS_RUNNER_PORT", agent.sandbox.runnerPort),
 		maxRunsPerUser: wholeNumber("JS_MAX_RUNS_PER_USER", 2),
-		// A reply's container: 46 minutes, a minute more than the bridge's own limit
-		// (JUNIOR_SILVA_PI_TIMEOUT_MS), so the bridge always ends a reply first.
-		runTimeoutMs: wholeNumber("JS_RUN_TIMEOUT_MS", 2_760_000),
+		// A reply's container: a minute more than the bridge's own limit (JUNIOR_SILVA_PI_TIMEOUT_MS), so the
+		// bridge always ends a reply first.
+		runTimeoutMs: wholeNumber("JS_RUN_TIMEOUT_MS", agent.sandbox.runTimeoutMs),
 		startTimeoutMs: wholeNumber("JS_START_TIMEOUT_MS", 60_000),
 		startGapMs: wholeNumber("JS_START_GAP_MS", 250),
 		sweepIntervalMs: wholeNumber("JS_SWEEP_INTERVAL_MS", 60_000),
 		docker: setting("JS_DOCKER_BIN", "docker"),
-		bridgeContainer: setting("JS_BRIDGE_CONTAINER", "junior-silva-v2"),
+		bridgeContainer: setting("JS_BRIDGE_CONTAINER", agent.sandbox.bridgeContainer),
 		// Pi's error output can hold client text, so it's only shown with this, on the laptop.
 		debug: setting("JS_RUNNER_DEBUG", "") === "1",
 		piSettings: {
 			hostDataRoot: setting("JS_HOST_DATA_ROOT", ""),
-			image: setting("JS_PI_IMAGE", "junior-silva-pi:local"),
+			image: setting("JS_PI_IMAGE", agent.sandbox.piImage),
 			slots: wholeNumber("JS_SLOTS", 3),
-			gatewayPort: wholeNumber("JS_GATEWAY_PORT", 8127),
+			gatewayPort: wholeNumber("JS_GATEWAY_PORT", agent.port + 1),
 		},
 	};
 } catch (error) {
 	refuseToStart(error.message);
 }
-if (config.secret.length < 32) refuseToStart("JS_RUNNER_SECRET must be set, with at least 32 characters");
-if (!config.piSettings.hostDataRoot) refuseToStart("JS_HOST_DATA_ROOT must be set");
-if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(config.bridgeContainer)) refuseToStart("JS_BRIDGE_CONTAINER must be a plain container name");
+if (config.secret.length < 32) refuseToStart(`${settingName("JS_RUNNER_SECRET")} must be set, with at least 32 characters`);
+if (!config.piSettings.hostDataRoot) refuseToStart(`${settingName("JS_HOST_DATA_ROOT")} must be set`);
+if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(config.bridgeContainer)) refuseToStart(`${settingName("JS_BRIDGE_CONTAINER")} must be a plain container name`);
 try {
 	piRunArgs({ requestId: `chatcmpl-${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}`, userHash: "0".repeat(32), chatHash: "0".repeat(32), slot: 1, provider: "anthropic", model: "check" }, config.piSettings);
 } catch (error) {
@@ -245,7 +246,7 @@ async function startRun(req, res) {
 	});
 	child.stdout.pipe(res, { end: false });
 	child.stderr.on("data", (chunk) => {
-		if (config.debug) process.stderr.write(`[junior-silva-runner] run ${requestId} stderr: ${chunk}`);
+		if (config.debug) process.stderr.write(`[${agent.sandbox.runnerName}] run ${requestId} stderr: ${chunk}`);
 		stderrTail = `${stderrTail}${chunk}`.slice(-2000);
 	});
 
@@ -287,7 +288,7 @@ async function sweep({ all }) {
 	const listed = await docker(["ps", "-a", "--filter", `label=${RUN_LABEL}`, "--format", "{{.Names}}"]);
 	if (listed.code !== 0) return;
 	const ours = new Set([...runs.values()].map((run) => run.name));
-	const names = listed.stdout.split("\n").map((name) => name.trim()).filter((name) => name.startsWith("js-run-") && (all || !ours.has(name)));
+	const names = listed.stdout.split("\n").map((name) => name.trim()).filter((name) => name.startsWith(RUN_NAME_START) && (all || !ours.has(name)));
 	if (!names.length) return;
 	await docker(["rm", "-f", ...names]);
 	log(`removed ${names.length} leftover Pi container${names.length === 1 ? "" : "s"}`);
@@ -303,7 +304,7 @@ const server = createServer(async (req, res) => {
 		if (stopping) return stopRun(res, stopping[1]);
 		return reply(res, 404, { error: "Not found" });
 	} catch (error) {
-		console.error(`[junior-silva-runner] ${error?.stack || error}`);
+		console.error(`[${agent.sandbox.runnerName}] ${error?.stack || error}`);
 		if (!res.headersSent) reply(res, 500, { error: "The runner failed" });
 		else res.destroy();
 	}

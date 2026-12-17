@@ -34,7 +34,7 @@ const ANOTHER_DONE_WITH_USAGE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const JOB_USAGE = { prompt_tokens: 17508, completion_tokens: 7027, total_tokens: 24535, prompt_tokens_details: { cached_tokens: 0 }, completion_tokens_details: { reasoning_tokens: 6078 } };
 // What the one-call tools' stream ends with.
 const CHAT_USAGE = { prompt_tokens: 4037, completion_tokens: 164, total_tokens: 4201 };
-// How long before the run's limit a translation still running is handed back (services/translator.mjs).
+// How long before the run's limit a translation still running is handed back (tools/translator.mjs).
 const HAND_BACK_MS = 3 * 60_000;
 const METERING = { requestId: "chatcmpl-test-request", userId: "6aeb1539c0d293be53e05d50", conversationId: "3671c914-1d3b-5cf0-aecf-90f095522854", messageId: "f9c088a4-0000-4000-8000-000000000001", toolUsage: [] };
 

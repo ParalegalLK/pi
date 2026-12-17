@@ -47,6 +47,7 @@ async function startRunner(t, settings = {}, { plant = [], prepare } = {}) {
 	const child = spawn(process.execPath, [runnerPath], {
 		env: {
 			PATH: process.env.PATH,
+			AGENT: process.env.AGENT,
 			JS_RUNNER_SECRET: SECRET,
 			JS_HOST_DATA_ROOT: HOST_DATA,
 			JS_RUNNER_HOST: "127.0.0.1",
@@ -120,7 +121,7 @@ test("the runner refuses to start without a long enough secret, or without a pla
 	];
 	for (const [settings, reason] of cases) {
 		const child = spawn(process.execPath, [runnerPath], {
-			env: { PATH: process.env.PATH, JS_RUNNER_SECRET: SECRET, JS_HOST_DATA_ROOT: HOST_DATA, JS_RUNNER_PORT: "0", JS_DOCKER_BIN: "/no/docker/here", ...settings },
+			env: { PATH: process.env.PATH, AGENT: process.env.AGENT, JS_RUNNER_SECRET: SECRET, JS_HOST_DATA_ROOT: HOST_DATA, JS_RUNNER_PORT: "0", JS_DOCKER_BIN: "/no/docker/here", ...settings },
 			stdio: ["ignore", "pipe", "pipe"],
 		});
 		let output = "";
