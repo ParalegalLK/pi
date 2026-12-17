@@ -5,7 +5,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import mammoth from "mammoth";
 import pdfParse from "pdf-parse/lib/pdf-parse.js";
 import { currentChat, readChatFile } from "./chat-scope.mjs";
-import { agent, env } from "./environment.mjs";
+import { agent, env, settingName } from "./environment.mjs";
 
 async function docxText(bytes) {
 	const result = await mammoth.extractRawText({ buffer: bytes });
@@ -66,7 +66,7 @@ export function parserSettings() {
 	const key = env("JUNIOR_SILVA_PARSER_KEY");
 	if (!url || !key) return undefined;
 	const base = new URL(url.endsWith("/") ? url : `${url}/`);
-	if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash) throw new Error("JUNIOR_SILVA_PARSER_URL must be a plain HTTP(S) URL");
+	if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash) throw new Error(`${settingName("JUNIOR_SILVA_PARSER_URL")} must be a plain HTTP(S) URL`);
 	return {
 		base,
 		key,

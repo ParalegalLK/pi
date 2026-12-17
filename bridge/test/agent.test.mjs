@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadAgent } from "../core/agent.mjs";
-import { agent, agentFolder, projectRoot } from "../core/environment.mjs";
+import { agent, agentFolder, projectRoot, settingName } from "../core/environment.mjs";
 
 const serverPath = fileURLToPath(new URL("../server/openai.mjs", import.meta.url));
 
@@ -52,4 +52,28 @@ test("the profile names the extensions that are there, and Pi's start-up script 
 test("every tool has the code that runs it, and the other way round", async () => {
 	const { handlers, tools } = await import(path.join(agentFolder, "tools", "index.mjs"));
 	assert.deepEqual(tools.map((tool) => tool.name).sort(), [...handlers.keys()].sort());
+});
+
+// How an agent whose .env uses other names than Junior Silva's would describe them.
+const OTHER_NAMES = { settingNames: { JUNIOR_SILVA_PARSER_URL: "FIRM_PARSER_URL" }, settingPrefixes: { JUNIOR_SILVA_: "OTHER_AGENT_", JS_: "OA_" } };
+
+test("a setting is read by the name the agent's own .env uses", () => {
+	assert.equal(settingName("JS_SLOTS", OTHER_NAMES), "OA_SLOTS");
+	assert.equal(settingName("JUNIOR_SILVA_API_KEY", OTHER_NAMES), "OTHER_AGENT_API_KEY");
+	assert.equal(settingName("JUNIOR_SILVA_PARSER_URL", OTHER_NAMES), "FIRM_PARSER_URL", "a single name wins over its prefix");
+	for (const name of ["PI_MODEL", "GEMINI_API_KEY", "WEB_SEARCH_COUNTRY", "NOT_JS_SLOTS"]) assert.equal(settingName(name, OTHER_NAMES), name);
+	for (const name of ["JS_SLOTS", "JUNIOR_SILVA_API_KEY"]) assert.equal(settingName(name, {}), name, "no other names, so nothing changes");
+});
+
+test("AGENT and the agent's own setting names work from a real .env file", async (t) => {
+	const root = await agentsFolder(t, []);
+	await mkdir(path.join(root, "bridge", "core"), { recursive: true });
+	await mkdir(path.join(root, "agents", "other"), { recursive: true });
+	for (const name of ["agent.mjs", "environment.mjs"]) await cp(path.join(projectRoot, "bridge", "core", name), path.join(root, "bridge", "core", name));
+	await writeFile(path.join(root, "agents", "other", "profile.mjs"), `export default ${JSON.stringify({ name: "Other", ...OTHER_NAMES })};\n`);
+	await writeFile(path.join(root, ".env"), "AGENT=other\nOA_SLOTS=7\nJS_SLOTS=3\n");
+	const script = `import { agent, env, requiredEnv } from ${JSON.stringify(path.join(root, "bridge", "core", "environment.mjs"))}; console.log(agent.name, env("JS_SLOTS")); requiredEnv("JUNIOR_SILVA_API_KEY");`;
+	const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env: { PATH: process.env.PATH }, encoding: "utf8", timeout: 20_000 });
+	assert.equal(result.stdout, "Other 7\n", "the other agent's name is read, not Junior Silva's");
+	assert.match(result.stderr, /Error: OTHER_AGENT_API_KEY is not configured in \.env/);
 });

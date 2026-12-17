@@ -7,7 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import codingAgentPackage from "../../packages/coding-agent/package.json" with { type: "json" };
 import { createChatFolders, requestIdentity, resolveChatScope, runInChat } from "../core/chat-scope.mjs";
-import { agent, agentFolder, artifactsRoot, env, projectRoot, requiredEnv } from "../core/environment.mjs";
+import { agent, agentFolder, artifactsRoot, env, projectRoot, requiredEnv, settingName } from "../core/environment.mjs";
 import { extensionForMime, mimeType, publishWorkspaceArtifact, repairDownloadLinks, resolveArtifactRequest, safeFilename } from "../core/files.mjs";
 import { newestRequestedArtifact, requestedSlideCount } from "../core/artifact-delivery.mjs";
 import { createRequestTrace } from "../core/trace.mjs";
@@ -461,10 +461,10 @@ function agentEnvironment(folders, requestWorkspace, runToken, settingsFolder) {
 		AGENT: path.basename(agentFolder),
 		JUNIOR_SILVA_MCP_GATEWAY_URL: `http://${LOCAL_PI_ADDRESS}:${GATEWAY_PORT}/internal/mcp`,
 		JS_RUN_TOKEN: runToken,
-		JUNIOR_SILVA_DATA_ROOT: path.dirname(artifactsRoot),
-		JUNIOR_SILVA_ARTIFACT_ROOT: folders.artifacts,
-		JUNIOR_SILVA_UPLOAD_ROOT: folders.uploads,
-		JUNIOR_SILVA_WORKSPACE_ROOT: requestWorkspace,
+		[settingName("JUNIOR_SILVA_DATA_ROOT")]: path.dirname(artifactsRoot),
+		[settingName("JUNIOR_SILVA_ARTIFACT_ROOT")]: folders.artifacts,
+		[settingName("JUNIOR_SILVA_UPLOAD_ROOT")]: folders.uploads,
+		[settingName("JUNIOR_SILVA_WORKSPACE_ROOT")]: requestWorkspace,
 	};
 }
 
@@ -870,17 +870,17 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
 // Chat folder names and download links are built from these secrets, so never start without them.
 requiredEnv("JS_IDENTITY_SECRET");
 requiredEnv("JUNIOR_SILVA_ARTIFACT_SECRET");
-if (env("JS_NATIVE_DEV")) throw new Error("JS_NATIVE_DEV is only for the native CLI. Remove it from the bridge's settings.");
+if (env("JS_NATIVE_DEV")) throw new Error(`${settingName("JS_NATIVE_DEV")} is only for the native CLI. Remove it from the bridge's settings.`);
 // Pi's model calls go through the model proxy, which has a route for Anthropic and for Google only
 // (task/plan.md 3.8), and holds their real keys. Users pick from these models for each message (P3.18).
 const modelChoices = loadModelChoices();
-if (PI_EXECUTOR !== "container" && PI_EXECUTOR !== "local") throw new Error("JS_PI_EXECUTOR must be container or local.");
-if (PI_EXECUTOR === "local" && env("JS_ALLOW_LOCAL_PI") !== "1") throw new Error("JS_PI_EXECUTOR=local runs Pi inside the bridge, next to its keys and every chat's files, so it's for development only. Set JS_ALLOW_LOCAL_PI=1 to use it anyway.");
+if (PI_EXECUTOR !== "container" && PI_EXECUTOR !== "local") throw new Error(`${settingName("JS_PI_EXECUTOR")} must be container or local.`);
+if (PI_EXECUTOR === "local" && env("JS_ALLOW_LOCAL_PI") !== "1") throw new Error(`${settingName("JS_PI_EXECUTOR")}=local runs Pi inside the bridge, next to its keys and every chat's files, so it's for development only. Set ${settingName("JS_ALLOW_LOCAL_PI")}=1 to use it anyway.`);
 if (PI_EXECUTOR === "container") {
-	if (!/^http:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/?$/.test(RUNNER_URL)) throw new Error("JS_RUNNER_URL must be the runner's http address, such as http://junior-silva-runner:8128.");
-	if (RUNNER_SECRET.length < 32) throw new Error("JS_RUNNER_SECRET must be set, with at least 32 characters.");
-	if (!Number.isInteger(SLOT_COUNT) || SLOT_COUNT < 1 || SLOT_COUNT > 254) throw new Error("JS_SLOTS must be a whole number from 1 to 254, the same as the runner's.");
-	if (!Number.isInteger(SLOT_WAIT_MS) || SLOT_WAIT_MS < 0) throw new Error("JS_SLOT_WAIT_MS must be a whole number of milliseconds.");
+	if (!/^http:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/?$/.test(RUNNER_URL)) throw new Error(`${settingName("JS_RUNNER_URL")} must be the runner's http address, such as http://junior-silva-runner:8128.`);
+	if (RUNNER_SECRET.length < 32) throw new Error(`${settingName("JS_RUNNER_SECRET")} must be set, with at least 32 characters.`);
+	if (!Number.isInteger(SLOT_COUNT) || SLOT_COUNT < 1 || SLOT_COUNT > 254) throw new Error(`${settingName("JS_SLOTS")} must be a whole number from 1 to 254, the same as the runner's.`);
+	if (!Number.isInteger(SLOT_WAIT_MS) || SLOT_WAIT_MS < 0) throw new Error(`${settingName("JS_SLOT_WAIT_MS")} must be a whole number of milliseconds.`);
 	slotPool = createSlotPool(SLOT_COUNT, SLOT_WAIT_MS);
 }
 // One user's failed request must not end the process serving every other user.

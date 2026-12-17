@@ -28,4 +28,8 @@ export default {
 	cliExtensions: ["junior-silva-local-trace.ts"],
 	// The scope extension's own answers carry this type, and reach the user in place of the AI's.
 	scopeMessageType: "junior-silva-scope",
+	// The shared code already asks for settings by the names in Junior Silva's .env, so none has another name
+	// here. See settingName() in bridge/core/environment.mjs.
+	settingNames: {},
+	settingPrefixes: {},
 };

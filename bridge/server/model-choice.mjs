@@ -1,5 +1,6 @@
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { getBuiltinModel } from "@earendil-works/pi-ai/providers/all";
+import { settingName } from "../core/environment.mjs";
 import { MODEL_PROVIDERS } from "./model-proxy.mjs";
 
 // Which models LibreChat users may pick for each message, and the effort levels each one supports
@@ -42,7 +43,8 @@ function describe(model) {
 // PI_PROVIDER and PI_MODEL are the default, for a message that names no model. Without JS_ALLOWED_MODELS,
 // the default is the only model, as before P3.18.
 export function loadModelChoices(settings = process.env) {
-	const read = (name) => String(settings[name] ?? "").trim();
+	const read = (name) => String(settings[settingName(name)] ?? "").trim();
+	const listName = settingName("JS_ALLOWED_MODELS");
 	const defaultProvider = read("PI_PROVIDER") || "anthropic";
 	if (!Object.hasOwn(MODEL_PROVIDERS, defaultProvider)) {
 		throw new Error(`PI_PROVIDER must be ${Object.keys(MODEL_PROVIDERS).join(" or ")}. Pi's model calls go through the bridge's model proxy, which has no route for other providers.`);
@@ -55,10 +57,10 @@ export function loadModelChoices(settings = process.env) {
 	const models = new Map();
 	for (const key of keys) {
 		const match = MODEL_KEY.exec(key);
-		if (!match) throw new Error(`JS_ALLOWED_MODELS has "${key}", which isn't a provider/model pair such as google/gemini-3.8-flash.`);
+		if (!match) throw new Error(`${listName} has "${key}", which isn't a provider/model pair such as google/gemini-3.8-flash.`);
 		const [, provider, id] = match;
 		if (!Object.hasOwn(MODEL_PROVIDERS, provider)) {
-			throw new Error(`JS_ALLOWED_MODELS has ${key}, but the model proxy has no route for ${provider}. It has routes for ${Object.keys(MODEL_PROVIDERS).join(" and ")}.`);
+			throw new Error(`${listName} has ${key}, but the model proxy has no route for ${provider}. It has routes for ${Object.keys(MODEL_PROVIDERS).join(" and ")}.`);
 		}
 		const keySetting = MODEL_PROVIDERS[provider].keySetting;
 		if (!read(keySetting)) throw new Error(`${keySetting} is not configured in .env. ${key} needs it.`);
@@ -66,7 +68,7 @@ export function loadModelChoices(settings = process.env) {
 		if (!model) throw new Error(`${key} isn't in Pi's model catalog in this image, so Pi can't use it.`);
 		models.set(key, describe(model));
 	}
-	if (!models.has(defaultKey)) throw new Error(`PI_PROVIDER and PI_MODEL (${defaultKey}) are the default model, so JS_ALLOWED_MODELS must include them.`);
+	if (!models.has(defaultKey)) throw new Error(`PI_PROVIDER and PI_MODEL (${defaultKey}) are the default model, so ${listName} must include them.`);
 	const defaultThinking = read("PI_THINKING");
 	if (defaultThinking && !THINKING_LEVELS.includes(defaultThinking)) throw new Error(`PI_THINKING must be one of Pi's levels: ${THINKING_LEVELS.join(", ")}.`);
 	return { models, defaultKey, defaultThinking };
