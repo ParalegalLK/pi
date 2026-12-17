@@ -193,6 +193,8 @@ bridge/review/
 bridge/cli/
 Dockerfile
 docker-compose.yml
+docker-compose.shared.yml
+docker-compose.junior-silva.yml
 Start-JuniorSilvaV2.ps1
 .env.example
 Architecture.md

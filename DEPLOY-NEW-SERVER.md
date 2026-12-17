@@ -55,7 +55,7 @@ Run these and keep the output. Nothing here changes the server.
 |---|---|---|
 | CPU type | `uname -m` | `x86_64` (tested) |
 | OS and kernel | `. /etc/os-release; echo "$PRETTY_NAME"; uname -r` | Ubuntu 24.04 tested |
-| Docker 28 or newer, Compose v2, cgroup v2 | `docker version --format '{{.Server.Version}}'; docker compose version; docker info --format '{{.CgroupVersion}} {{.CgroupDriver}}'` | Server 28+, Compose v2+, `2 systemd` |
+| Docker 28 or newer, Compose 2.20.3 or newer, cgroup v2 | `docker version --format '{{.Server.Version}}'; docker compose version; docker info --format '{{.CgroupVersion}} {{.CgroupDriver}}'` | Server 28+, Compose 2.20.3+ (5.x is newer), `2 systemd` |
 | gVisor already installed? | `docker info --format '{{json .Runtimes}}'` | If `runsc` is missing, step 5 installs it |
 | Memory | `free -h` | About 2 GiB for the base. Each running Pi can use up to 2 GiB and 2 CPUs; start with 2 slots |
 | Disk | `df -h /` | 20 GB or more free. The images are about 9 GB, plus build space |

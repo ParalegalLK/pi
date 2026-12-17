@@ -155,7 +155,10 @@ pi/
 ├── .env.example                             safe configuration template
 ├── .gitignore                               excludes secrets, sessions, uploads and artifacts
 ├── Dockerfile                               the bridge, runner and Pi sandbox images, for the agent that AGENT names
-├── docker-compose.yml                       the bridge, the runner, and how the Pi image is built
+├── docker-compose.yml                       opens the Compose file of the agent that AGENT names
+├── docker-compose.shared.yml                the builds and the walls, the same for every agent
+├── docker-compose.junior-silva.yml          its bridge and runner: names, ports, folders and networks
+├── docker-compose.parser-network.yml        optional: joins its bridge to the document parser's network
 ├── docker-compose.dev.yml                   developer-only interactive CLI, with no sandbox
 ├── Start-JuniorSilvaV2.ps1                  Windows Pi launcher
 ├── Start-JuniorSilvaV2.sh                   Linux/WSL Pi launcher
