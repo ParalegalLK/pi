@@ -252,7 +252,7 @@ Use these commands if you do not want the setup scripts.
 npm ci --ignore-scripts
 npm run hydrate:model-data
 npm run build:offline
-npm --prefix junior-silva ci --omit=dev --ignore-scripts
+npm --prefix bridge ci --omit=dev --ignore-scripts
 .\Start-JuniorSilvaV2.ps1
 ```
 
@@ -262,7 +262,7 @@ npm --prefix junior-silva ci --omit=dev --ignore-scripts
 npm ci --ignore-scripts
 npm run hydrate:model-data
 npm run build:offline
-npm --prefix junior-silva ci --omit=dev --ignore-scripts
+npm --prefix bridge ci --omit=dev --ignore-scripts
 ./Start-JuniorSilvaV2.sh
 ```
 

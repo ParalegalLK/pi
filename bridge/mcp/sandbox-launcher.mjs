@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Pi's tool launcher in the Pi sandbox image (task/plan.md, task P3.3 and section 3.9). The image puts
-// it at junior-silva/mcp/launcher.mjs, where .pi/mcp.json already looks. It forwards every message from
+// it at bridge/mcp/launcher.mjs, where .pi/mcp.json already looks. It forwards every message from
 // Pi to the bridge's gateway with this run's token, and passes the bridge's replies back. It holds no
 // tool code and never runs a tool itself: if the bridge can't be reached, the call fails.
 import http from "node:http";

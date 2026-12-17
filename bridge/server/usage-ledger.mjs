@@ -8,7 +8,7 @@
 // MongoDB isn't set up, or a write fails, a record goes to the month's spool file instead, so none is lost.
 // Send the spool to MongoDB later with:
 //
-//     node junior-silva/server/usage-ledger.mjs replay
+//     node bridge/server/usage-ledger.mjs replay
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readdir, readFile, rename } from "node:fs/promises";
 import path from "node:path";
@@ -165,7 +165,7 @@ export async function replaySpool({ collection = usageCollection(), spoolDir = u
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
 	if (process.argv[2] !== "replay") {
-		console.error("Usage: node junior-silva/server/usage-ledger.mjs replay");
+		console.error("Usage: node bridge/server/usage-ledger.mjs replay");
 		process.exitCode = 2;
 	} else {
 		try {

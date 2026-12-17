@@ -8,7 +8,7 @@ import { compactToolResult, dispatchMcpRequest, mcpTools } from "../mcp/server.m
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 test("MCP exposes native legal review and drafting tools instead of external reviewer/drafter tools", async (t) => {
-	const child = spawn(process.execPath, ["junior-silva/mcp/server.mjs"], { cwd: root, stdio: ["pipe", "pipe", "pipe"] });
+	const child = spawn(process.execPath, ["bridge/mcp/server.mjs"], { cwd: root, stdio: ["pipe", "pipe", "pipe"] });
 	t.after(() => child.kill());
 	let buffer = "";
 	const responses = [];

@@ -116,7 +116,7 @@ if [[ "$mode" == 'native' ]]; then
     npm ci --ignore-scripts
     npm run hydrate:model-data
     npm run build:offline
-    npm --prefix junior-silva ci --omit=dev --ignore-scripts
+    npm --prefix bridge ci --omit=dev --ignore-scripts
   fi
   if [[ "$install_native_dependencies" == true ]]; then
     sudo python3 -m pip install --break-system-packages --no-cache-dir 'bayoo-docx>=0.2.14'

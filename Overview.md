@@ -48,9 +48,9 @@ LibreChat custom endpoint│ legal scope + chronology extension      │
 | Start-JuniorSilvaV2.sh | Linux/WSL launcher for interactive Pi/TUI use. |
 | Setup-JuniorSilvaV2.ps1 / setup-junior-silva-v2.sh | Fresh-clone setup, validation and optional Docker startup. |
 | LOCAL_CLI_SETUP.md | Step-by-step Windows, Linux/WSL and Docker local CLI guide. |
-| junior-silva/cli/docker-cli.mjs | Starts the same Pi configuration in the optional Docker CLI profile. |
-| junior-silva/server/openai.mjs | OpenAI-compatible HTTP/SSE endpoint used by LibreChat. |
-| junior-silva/mcp/server.mjs | Standards-compliant stdio MCP server exposing specialist tools. |
+| bridge/cli/docker-cli.mjs | Starts the same Pi configuration in the optional Docker CLI profile. |
+| bridge/server/openai.mjs | OpenAI-compatible HTTP/SSE endpoint used by LibreChat. |
+| bridge/mcp/server.mjs | Standards-compliant stdio MCP server exposing specialist tools. |
 
 The HTTP endpoint provides /health, /v1/models, /v1/chat/completions, and protected artifact-download routes. It serializes a conversation key so related turns do not race each other, translates MCP progress into SSE reasoning_content, and persists Pi sessions beneath the configured data root.
 
@@ -90,7 +90,7 @@ pi/
 │       ├── legal-research-citation-delivery.ts
 │       │                                    preserves/restores RAG authority hyperlinks
 │       └── librechat-preview-delivery.ts    inserts prepared Artifact markup into final output
-├── junior-silva/
+├── bridge/
 │   ├── cli/
 │   │   └── docker-cli.mjs                   Docker CLI launcher with configured extensions
 │   ├── core/
@@ -188,11 +188,11 @@ When Pi calls librechat_prepare_document_preview, this extension captures the sa
 
 ### Scope and tracing extensions
 
-[junior-silva-scope-guard.ts](.pi/extensions/junior-silva-scope-guard.ts) uses [legal-scope.mjs](junior-silva/core/legal-scope.mjs) to guard selected sensitive requests and tool operations. [junior-silva-local-trace.ts](.pi/extensions/junior-silva-local-trace.ts) captures direct CLI traces. The OpenAI host records its own trace events through [trace.mjs](junior-silva/core/trace.mjs). See [LOGGING.md](LOGGING.md) for locations, settings and local viewing; logs may contain confidential legal material and require restricted access.
+[junior-silva-scope-guard.ts](.pi/extensions/junior-silva-scope-guard.ts) uses [legal-scope.mjs](bridge/core/legal-scope.mjs) to guard selected sensitive requests and tool operations. [junior-silva-local-trace.ts](.pi/extensions/junior-silva-local-trace.ts) captures direct CLI traces. The OpenAI host records its own trace events through [trace.mjs](bridge/core/trace.mjs). See [LOGGING.md](LOGGING.md) for locations, settings and local viewing; logs may contain confidential legal material and require restricted access.
 
 ## MCP tools and contracts
 
-All tools are declared in junior-silva/mcp/server.mjs and exposed directly by .pi/mcp.json.
+All tools are declared in bridge/mcp/server.mjs and exposed directly by .pi/mcp.json.
 
 | Tool | What it does | Important contract |
 | --- | --- | --- |
@@ -231,7 +231,7 @@ The model selects suitable research sources, but the evidence checkpoint and fin
 - Related agreements and annexures are extracted into one labeled review packet, with an optional designated primary document.
 - LibreChat provider attachments are localized where the bridge receives supported original files. Upload-as-Text delivers extracted text, not original DOCX/PDF formatting; LibreChat's provider file-type support depends on its configuration and encoder.
 - HTTP attachment retrieval is limited to configured origins and refuses redirects.
-- Tool outputs are downloaded/localized beneath junior-silva/artifacts/operation-id locally or /data/artifacts/operation-id in Docker.
+- Tool outputs are downloaded/localized beneath bridge/artifacts/operation-id locally or /data/artifacts/operation-id in Docker.
 
 ### Preview formats
 
@@ -264,7 +264,7 @@ That is functional but it is a material deployment boundary: the legal-scope ext
 | endpoint | JUNIOR_SILVA_API_KEY, PUBLIC_URL, MODEL_NAME, PORT | OpenAI-compatible endpoint and artifact URLs. |
 | storage | DATA_ROOT, ARTIFACT_ROOT, UPLOAD_ROOT, WORKSPACE_ROOT | Runtime data isolation. |
 
-Default local data paths use junior-silva under the repository. Docker mounts persistent artifacts, uploads, workspace, sessions, pi-agent and logs under /data; confirm the active Compose configuration and host permissions on each deployment.
+Default local data paths use bridge/ under the repository. Docker mounts persistent artifacts, uploads, workspace, sessions, pi-agent and logs under /data; confirm the active Compose configuration and host permissions on each deployment.
 
 For an interactive Windows CLI, set `JUNIOR_SILVA_KB_ROOT` to the local `clean-kb` directory. For Docker, set `JUNIOR_SILVA_KB_HOST_PATH` to that host directory; Compose mounts it read-only at `/kb` and sets the container root accordingly. An empty read-only mount is used when no corpus is configured, so the service starts but precedent search reports that it has no matching material.
 
@@ -326,9 +326,9 @@ TESTING.md is the product acceptance checklist. It requires focused tests for a 
 Useful focused commands:
 
 ~~~powershell
-node --test junior-silva/test/files.test.mjs junior-silva/test/legal-research.test.mjs junior-silva/test/time.test.mjs junior-silva/test/native-review.test.mjs junior-silva/test/mcp-native-tools.test.mjs
-node --check junior-silva/mcp/server.mjs
-node --check junior-silva/server/openai.mjs
+node --test bridge/test/files.test.mjs bridge/test/legal-research.test.mjs bridge/test/time.test.mjs bridge/test/native-review.test.mjs bridge/test/mcp-native-tools.test.mjs
+node --check bridge/mcp/server.mjs
+node --check bridge/server/openai.mjs
 git diff --check
 ~~~
 

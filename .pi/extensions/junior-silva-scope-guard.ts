@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { findSensitiveUserRequest, toolSafetyReason } from "../../junior-silva/core/legal-scope.mjs";
+import { findSensitiveUserRequest, toolSafetyReason } from "../../bridge/core/legal-scope.mjs";
 
 const REFUSAL = "I can help only with Sri Lankan legal work, such as legal research, document review, drafting, translation, or a legal work product. How can I assist with your Sri Lankan legal matter?";
 

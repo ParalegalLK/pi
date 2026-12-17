@@ -184,12 +184,12 @@ Read every conflicted file and all three versions. Retain upstream Pi behaviour 
 .pi/extensions/librechat-preview-delivery.ts
 .pi/mcp.json
 .agents/skills/
-junior-silva/core/
-junior-silva/mcp/
-junior-silva/server/
-junior-silva/services/
-junior-silva/review/
-junior-silva/cli/
+bridge/core/
+bridge/mcp/
+bridge/server/
+bridge/services/
+bridge/review/
+bridge/cli/
 Dockerfile
 docker-compose.yml
 Start-JuniorSilvaV2.ps1
@@ -259,7 +259,7 @@ git diff --check
 docker compose config | Out-File -Encoding utf8 .tmp-compose-config.yml
 Remove-Item .tmp-compose-config.yml
 
-$tests = Get-ChildItem -Path junior-silva/test -Filter '*.test.mjs' | ForEach-Object FullName
+$tests = Get-ChildItem -Path bridge/test -Filter '*.test.mjs' | ForEach-Object FullName
 node --test $tests
 docker compose build                   # the bridge and the runner
 docker compose build junior-silva-pi   # the Pi image, which holds Pi itself

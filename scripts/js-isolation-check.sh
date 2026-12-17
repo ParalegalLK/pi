@@ -20,7 +20,7 @@
 set -u
 PI_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PI_DIR" || exit 1
-ISO=junior-silva/test/isolation
+ISO=bridge/test/isolation
 BRIDGE=junior-silva-v2
 RUNNER=junior-silva-runner
 BRIDGE_IMAGE=junior-silva-v2:local
@@ -545,7 +545,7 @@ docker compose up -d --no-deps "$RUNNER" >/dev/null 2>&1
 wait_until 120 runner_ready && runner_changed=0 || record FAIL fail-closed "the runner didn't come back ready with its normal settings"
 unit="$(docker run --rm --network none --user 1000:1000 --tmpfs /tmp --tmpfs /data:uid=1000 -e JUNIOR_SILVA_API_KEY=test-only -e JUNIOR_SILVA_PUBLIC_URL=http://127.0.0.1:8132 \
 	--entrypoint node "$BRIDGE_IMAGE" --test --test-name-pattern="refuses to start|health reports gVisor" \
-	junior-silva/test/runner.test.mjs junior-silva/test/container-runs.test.mjs junior-silva/test/chat-scope.test.mjs junior-silva/test/download-links.test.mjs junior-silva/test/chat-context.test.mjs 2>&1)"
+	bridge/test/runner.test.mjs bridge/test/container-runs.test.mjs bridge/test/chat-scope.test.mjs bridge/test/download-links.test.mjs bridge/test/chat-context.test.mjs 2>&1)"
 check fail-closed "gVisor missing, and missing or weak secrets: their tests pass (runner, bridge, identity, links, model setup)" "7 0" "$(printf '%s\n' "$unit" | sed -n 's/^ℹ pass //p') $(printf '%s\n' "$unit" | sed -n 's/^ℹ fail //p')"
 
 echo "=== 6. The Pi image"

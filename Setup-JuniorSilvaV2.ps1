@@ -54,7 +54,7 @@ if ($Mode -eq 'Native') {
         npm ci --ignore-scripts
         npm run hydrate:model-data
         npm run build:offline
-        npm --prefix junior-silva ci --omit=dev --ignore-scripts
+        npm --prefix bridge ci --omit=dev --ignore-scripts
     }
 
     if ($Launch) {

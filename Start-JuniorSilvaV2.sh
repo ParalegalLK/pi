@@ -27,7 +27,7 @@ export ANTHROPIC_API_KEY="$(env_value ANTHROPIC_API_KEY)"
 
 workspace_root="$(env_value JUNIOR_SILVA_WORKSPACE_ROOT)"
 if [[ -z "$workspace_root" ]]; then
-  workspace_root="$script_dir/junior-silva/workspace"
+  workspace_root="$script_dir/bridge/workspace"
 fi
 mkdir -p "$workspace_root"
 export JUNIOR_SILVA_WORKSPACE_ROOT="$workspace_root"

@@ -16,8 +16,8 @@ CLI → Pi directly; LibreChat → OpenAI-compatible host → Pi
 ### Entry points
 
 - Local CLI: [Start-JuniorSilvaV2.ps1](Start-JuniorSilvaV2.ps1)
-- Docker CLI: [docker-cli.mjs](junior-silva/cli/docker-cli.mjs)
-- LibreChat/OpenAI endpoint: [openai.mjs](junior-silva/server/openai.mjs)
+- Docker CLI: [docker-cli.mjs](bridge/cli/docker-cli.mjs)
+- LibreChat/OpenAI endpoint: [openai.mjs](bridge/server/openai.mjs)
 
 The OpenAI host accepts normal messages, supported provider-file uploads, and LibreChat’s “Upload as Text” envelope. It retains conversation-keyed uploads and deduplicates repeated content. Upload-as-text supplies extracted text, not original formatting. Session identity uses supplied LibreChat identifiers, with `anonymous` and message-hash fallbacks; it is not proof of tenant isolation or authorization.
 
@@ -97,7 +97,7 @@ I can help only with Sri Lankan legal work, such as legal research, document rev
 
 ### IV) MCP tools: descriptions and contracts
 
-The following descriptions are a snapshot of the actual `mcpTools` export on 5 November 2026, including runtime description additions. The authoritative current descriptions and full schemas are in [junior-silva/mcp/server.mjs](junior-silva/mcp/server.mjs); [.pi/mcp.json](.pi/mcp.json) registers the server. The tool is listed with its required and optional top-level inputs; inspect its schema for types, constraints and nested properties.
+The following descriptions are a snapshot of the actual `mcpTools` export on 5 November 2026, including runtime description additions. The authoritative current descriptions and full schemas are in [bridge/mcp/server.mjs](bridge/mcp/server.mjs); [.pi/mcp.json](.pi/mcp.json) registers the server. The tool is listed with its required and optional top-level inputs; inspect its schema for types, constraints and nested properties.
 
 #### `review_prepare_document_set`
 
@@ -213,21 +213,21 @@ So, for example:
 
 ## 4. Other important implementation details
 
-- **Native review/drafting:** V2 no longer exposes Reviewer Perera or Drafter Weeramantry as MCP tools. Review is native through [native-review.mjs](junior-silva/core/native-review.mjs); drafting is coordinated by Pi using skills, precedents, RAG, and validation. The older [reviewer.mjs](junior-silva/services/reviewer.mjs) and [drafter.mjs](junior-silva/services/drafter.mjs) files remain in the repository, but are not mapped into the current 14-tool MCP server.
+- **Native review/drafting:** V2 no longer exposes Reviewer Perera or Drafter Weeramantry as MCP tools. Review is native through [native-review.mjs](bridge/core/native-review.mjs); drafting is coordinated by Pi using skills, precedents, RAG, and validation. The older [reviewer.mjs](bridge/services/reviewer.mjs) and [drafter.mjs](bridge/services/drafter.mjs) files remain in the repository, but are not mapped into the current 14-tool MCP server.
 
-- **Review annotations and layout:** [render_review_docx.py](junior-silva/review/render_review_docx.py) annotates original DOCX files or converts text-based PDFs using `pdf2docx`; conversion can fall back to extracted text with a notice. Three Pi-selected categories map to red/orange/yellow. The cover and appended findings use separate sections with margins; source layout and embedded graphics are retained where conversion permits. Finalisation validates anchors, issue keys, categories and annotation coverage. See [review-render.mjs](junior-silva/core/review-render.mjs) and its Windows/WSL wrapper.
+- **Review annotations and layout:** [render_review_docx.py](bridge/review/render_review_docx.py) annotates original DOCX files or converts text-based PDFs using `pdf2docx`; conversion can fall back to extracted text with a notice. Three Pi-selected categories map to red/orange/yellow. The cover and appended findings use separate sections with margins; source layout and embedded graphics are retained where conversion permits. Finalisation validates anchors, issue keys, categories and annotation coverage. See [review-render.mjs](bridge/core/review-render.mjs) and its Windows/WSL wrapper.
 
-- **RAG citations:** [rag.mjs](junior-silva/services/rag.mjs) gets the synthesised RAG answer and extracts Markdown authority links into a delivery bundle. The citation extension can substitute a direct RAG answer when its conditions are satisfied or link cited authorities in a combined answer. It does not independently verify legal support.
+- **RAG citations:** [rag.mjs](bridge/services/rag.mjs) gets the synthesised RAG answer and extracts Markdown authority links into a delivery bundle. The citation extension can substitute a direct RAG answer when its conditions are satisfied or link cited authorities in a combined answer. It does not independently verify legal support.
 
-- **Legal-source details:** Cases/chunks/books come from Typesense; Acts and sections use Lex’s structured SQLite authority API. `facet_values` discovers bounded matching values for documented case facets before Pi selects a judge/court/report/etc. `case_catalog` then applies only documented structured filters and supports a verified explicit set of indexed judge labels where the request covers more than one label. `amendment_catalog` resolves an Act title, reads its complete structured Lex record, and returns every matching indexed amendment entry for the requested year. The implementation is in [typesense-legal-sources.mjs](junior-silva/core/typesense-legal-sources.mjs) and [lex-legislation-sources.mjs](junior-silva/core/lex-legislation-sources.mjs).
+- **Legal-source details:** Cases/chunks/books come from Typesense; Acts and sections use Lex’s structured SQLite authority API. `facet_values` discovers bounded matching values for documented case facets before Pi selects a judge/court/report/etc. `case_catalog` then applies only documented structured filters and supports a verified explicit set of indexed judge labels where the request covers more than one label. `amendment_catalog` resolves an Act title, reads its complete structured Lex record, and returns every matching indexed amendment entry for the requested year. The implementation is in [typesense-legal-sources.mjs](bridge/core/typesense-legal-sources.mjs) and [lex-legislation-sources.mjs](bridge/core/lex-legislation-sources.mjs).
 
-- **Public web research:** [web.mjs](junior-silva/services/web.mjs) uses Serper. It does not itself scrape/rerank through Firecrawl/Jina in the current V2 path.
+- **Public web research:** [web.mjs](bridge/services/web.mjs) uses Serper. It does not itself scrape/rerank through Firecrawl/Jina in the current V2 path.
 
-- **Current time:** Time is injected into the product prompt and also into RAG context through [time.mjs](junior-silva/core/time.mjs). It is not only for web search.
+- **Current time:** Time is injected into the product prompt and also into RAG context through [time.mjs](bridge/core/time.mjs). It is not only for web search.
 
-- **Artifact security:** [files.mjs](junior-silva/core/files.mjs) publishes artifacts using capability-style protected download URLs. The final-answer preview extension strips raw `/data`, `/app`, `file_uri`, and raw renderer HTML.
+- **Artifact security:** [files.mjs](bridge/core/files.mjs) publishes artifacts using capability-style protected download URLs. The final-answer preview extension strips raw `/data`, `/app`, `file_uri`, and raw renderer HTML.
 
-- **Thoughts and tracing:** [openai.mjs](junior-silva/server/openai.mjs) maps progress to curated user-facing labels. [trace.mjs](junior-silva/core/trace.mjs) records request, LLM, tool, final response and usage details in local `traces/<date>/<id>/trace.json` and `events.jsonl`; the local CLI extension also traces. Logs may contain privileged or personal material despite redaction. See [LOGGING.md](LOGGING.md); restrict access and retention.
+- **Thoughts and tracing:** [openai.mjs](bridge/server/openai.mjs) maps progress to curated user-facing labels. [trace.mjs](bridge/core/trace.mjs) records request, LLM, tool, final response and usage details in local `traces/<date>/<id>/trace.json` and `events.jsonl`; the local CLI extension also traces. Logs may contain privileged or personal material despite redaction. See [LOGGING.md](LOGGING.md); restrict access and retention.
 
 - **Usage:** The same host aggregates Pi assistant usage from the session and emits OpenAI `usage` in normal responses, or a final streaming usage frame when LibreChat requests it.
 

@@ -47,7 +47,7 @@ services:
         target: /data
         bind:
           create_host_path: false
-      - ${JUNIOR_SILVA_KB_HOST_PATH:-./junior-silva/empty-kb}:/kb:ro
+      - ${JUNIOR_SILVA_KB_HOST_PATH:-./bridge/empty-kb}:/kb:ro
     networks:
       - librechat
       - rag

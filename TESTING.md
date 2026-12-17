@@ -17,7 +17,7 @@ Run the focused tests for the feature changed in the current work first. Do not 
 
 ## Focused native review and drafting tests
 
-- [ ] `node --test junior-silva/test/native-review.test.mjs` passes.
+- [ ] `node --test bridge/test/native-review.test.mjs` passes.
 - [ ] A primary agreement plus a later-supplied annexure/employment agreement is read through `legal_read_document_set`; the ledger identifies both and the review uses the supporting facts before asking questions.
 - [ ] A proposed clause finding without a reliable source anchor is rejected and is absent from the review report.
 - [ ] A material risk with a reliable source anchor survives validation and retains its clause number, quotation, recommendation, and RAG authority link.
@@ -46,7 +46,7 @@ Run the focused tests for the feature changed in the current work first. Do not 
 
 ## Isolation check
 
-`scripts/js-isolation-check.sh --yes` attacks the walls of the running stack as a test user B, against a test user A's data. It prints PASS, FAIL or LATER for each row of the isolation table in `task/tracker.md` (section 5), and its exit code is the number of failures. Its pieces are in `junior-silva/test/isolation/`.
+`scripts/js-isolation-check.sh --yes` attacks the walls of the running stack as a test user B, against a test user A's data. It prints PASS, FAIL or LATER for each row of the isolation table in `task/tracker.md` (section 5), and its exit code is the number of failures. Its pieces are in `bridge/test/isolation/`.
 
 - Run it only when nobody is using the stack. It takes about 10 minutes, switches the bridge to a stand-in model with a test key, and stops the runner briefly. It puts everything back when it ends; if it can't, run `docker compose up -d`.
 - It needs the stack started with `docker compose up -d`, a bridge image built from the current code (`docker compose build`), `.env`, and `docker`, `python3`, `curl` and `ss` on the machine. It uses no real model and never prints a secret value.

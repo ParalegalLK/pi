@@ -89,11 +89,11 @@ RUN node /tmp/check-pi-packages.mjs && rm -rf /tmp/check-pi-packages.mjs /root/.
 # import nothing themselves.
 COPY .pi/extensions/junior-silva-legal-context.ts .pi/extensions/junior-silva-scope-guard.ts \
      .pi/extensions/legal-research-citation-delivery.ts .pi/extensions/librechat-preview-delivery.ts ./.pi/extensions/
-COPY junior-silva/core/legal-scope.mjs junior-silva/core/legal-research.mjs ./junior-silva/core/
+COPY bridge/core/legal-scope.mjs bridge/core/legal-research.mjs ./bridge/core/
 # Pi's tool helper only forwards tool calls to the bridge, and holds no tool code. It goes where
 # .pi/mcp.json already looks.
 COPY .pi/mcp.json ./.pi/mcp.json
-COPY junior-silva/mcp/sandbox-launcher.mjs ./junior-silva/mcp/launcher.mjs
+COPY bridge/mcp/sandbox-launcher.mjs ./bridge/mcp/launcher.mjs
 COPY .agents/skills ./.agents/skills
 # The start-up script checks the runner's settings, fills Pi's settings folder (/run/pi-agent, in
 # memory), makes this message's folder, then starts Pi.
@@ -113,25 +113,25 @@ ENTRYPOINT ["/app/deploy/pi-entrypoint.sh"]
 FROM ${NODE_IMAGE} AS runner
 COPY --from=docker:29.9.2-cli@sha256:5e6baf67325a79f64ed3bed6863954d5e05d0f3d4e57cbdb14809346814bbfdb /usr/local/bin/docker /usr/local/bin/docker
 WORKDIR /app
-COPY junior-silva/runner ./junior-silva/runner
+COPY bridge/runner ./bridge/runner
 ENV NODE_ENV=production
 USER node
 EXPOSE 8128
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.JS_RUNNER_PORT||8128)+'/health',{headers:{authorization:'Bearer '+process.env.JS_RUNNER_SECRET}}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-CMD ["node", "junior-silva/runner/server.mjs"]
+CMD ["node", "bridge/runner/server.mjs"]
 
 # Stage 4: the bridge image. Keep it last: `docker compose build` builds the last stage.
 FROM build AS bridge
-COPY junior-silva/package.json junior-silva/package-lock.json ./junior-silva/
-RUN npm --prefix junior-silva ci --omit=dev --ignore-scripts
+COPY bridge/package.json bridge/package-lock.json ./bridge/
+RUN npm --prefix bridge ci --omit=dev --ignore-scripts
 
 COPY .pi ./.pi
 COPY .agents ./.agents
-COPY junior-silva ./junior-silva
+COPY bridge ./bridge
 COPY Overview.md ./Overview.md
 RUN mkdir -p /data/artifacts /data/uploads /data/sessions /data/pi-agent && chown -R node:node /data
 USER node
 
 EXPOSE 8126
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:8126/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-CMD ["node", "junior-silva/server/openai.mjs"]
+CMD ["node", "bridge/server/openai.mjs"]

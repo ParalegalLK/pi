@@ -4,7 +4,7 @@ import {
 	enrichAuthorityAliases,
 	linkifyCitedAuthorities,
 	mergeAuthorityCandidates,
-} from "../../junior-silva/core/legal-research.mjs";
+} from "../../bridge/core/legal-research.mjs";
 
 function toolResultJson(event: ToolResultEvent): Record<string, unknown> | undefined {
 	if (event.structuredContent && typeof event.structuredContent === "object" && !Array.isArray(event.structuredContent)) {

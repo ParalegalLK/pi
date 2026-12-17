@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { createRequestTrace } from "../../junior-silva/core/trace.mjs";
+import { createRequestTrace } from "../../bridge/core/trace.mjs";
 
 function assistantText(message: unknown) {
 	if (!message || typeof message !== "object") return "";

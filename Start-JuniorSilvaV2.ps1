@@ -10,7 +10,7 @@ Get-Content -LiteralPath '.env' | ForEach-Object {
     }
 }
 foreach ($name in @('GEMINI_API_KEY', 'ANTHROPIC_API_KEY')) { if ($pairs[$name]) { Set-Item -Path "Env:$name" -Value $pairs[$name] } }
-$workspaceRoot = if ($pairs['JUNIOR_SILVA_WORKSPACE_ROOT']) { $pairs['JUNIOR_SILVA_WORKSPACE_ROOT'] } else { Join-Path $PSScriptRoot 'junior-silva\workspace' }
+$workspaceRoot = if ($pairs['JUNIOR_SILVA_WORKSPACE_ROOT']) { $pairs['JUNIOR_SILVA_WORKSPACE_ROOT'] } else { Join-Path $PSScriptRoot 'bridge\workspace' }
 New-Item -ItemType Directory -Force -Path $workspaceRoot | Out-Null
 Set-Item -Path 'Env:JUNIOR_SILVA_WORKSPACE_ROOT' -Value $workspaceRoot
 Set-Item -Path 'Env:JS_NATIVE_DEV' -Value '1'
