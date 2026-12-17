@@ -85,16 +85,19 @@ COPY --from=build /app/packages/coding-agent/schemas ./packages/coding-agent/sch
 COPY deploy/pi-libs/check-pi-packages.mjs /tmp/check-pi-packages.mjs
 # Also removes npm's own logs from the steps above. They hold no secrets, but don't belong in the image.
 RUN node /tmp/check-pi-packages.mjs && rm -rf /tmp/check-pi-packages.mjs /root/.npm
-# Only the 4 hosted extensions, and the 2 bridge files they import. Both only work on text, and
-# import nothing themselves.
-COPY .pi/extensions/junior-silva-legal-context.ts .pi/extensions/junior-silva-scope-guard.ts \
-     .pi/extensions/legal-research-citation-delivery.ts .pi/extensions/librechat-preview-delivery.ts ./.pi/extensions/
+# Only the agent's 4 hosted extensions, and the 2 bridge files they import. Both only work on text, and
+# import nothing themselves. The rest of the agent's folder is bridge code, so it stays out.
+COPY agents/junior-silva/extensions/junior-silva-legal-context.ts agents/junior-silva/extensions/junior-silva-scope-guard.ts \
+     agents/junior-silva/extensions/legal-research-citation-delivery.ts agents/junior-silva/extensions/librechat-preview-delivery.ts \
+     ./agents/junior-silva/extensions/
 COPY bridge/core/legal-scope.mjs bridge/core/legal-research.mjs ./bridge/core/
 # Pi's tool helper only forwards tool calls to the bridge, and holds no tool code. It goes where
 # .pi/mcp.json already looks.
 COPY .pi/mcp.json ./.pi/mcp.json
 COPY bridge/mcp/sandbox-launcher.mjs ./bridge/mcp/launcher.mjs
+# The shared skills, with the agent's own next to them, where Pi looks for skills.
 COPY .agents/skills ./.agents/skills
+COPY agents/junior-silva/skills ./.agents/skills
 # The start-up script checks the runner's settings, fills Pi's settings folder (/run/pi-agent, in
 # memory), makes this message's folder, then starts Pi.
 COPY deploy/pi-entrypoint.sh ./deploy/pi-entrypoint.sh
@@ -127,6 +130,7 @@ RUN npm --prefix bridge ci --omit=dev --ignore-scripts
 
 COPY .pi ./.pi
 COPY .agents ./.agents
+COPY agents/junior-silva ./agents/junior-silva
 COPY bridge ./bridge
 COPY Overview.md ./Overview.md
 RUN mkdir -p /data/artifacts /data/uploads /data/sessions /data/pi-agent && chown -R node:node /data

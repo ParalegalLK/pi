@@ -32,6 +32,7 @@ fi
 mkdir -p "$workspace_root"
 export JUNIOR_SILVA_WORKSPACE_ROOT="$workspace_root"
 export JS_NATIVE_DEV=1
+export AGENT=junior-silva
 
 for name in JUNIOR_SILVA_KB_ROOT JUNIOR_SILVA_DATA_ROOT JUNIOR_SILVA_ARTIFACT_ROOT JUNIOR_SILVA_UPLOAD_ROOT; do
   value="$(env_value "$name")"
@@ -53,9 +54,10 @@ exec node packages/coding-agent/dist/bundle/cli.js \
   --provider "$provider" \
   --model "$model" \
   --thinking "$thinking" \
-  --extension "$script_dir/.pi/extensions/junior-silva-legal-context.ts" \
-  --extension "$script_dir/.pi/extensions/junior-silva-scope-guard.ts" \
-  --extension "$script_dir/.pi/extensions/legal-research-citation-delivery.ts" \
-  --extension "$script_dir/.pi/extensions/librechat-preview-delivery.ts" \
-  --extension "$script_dir/.pi/extensions/junior-silva-local-trace.ts" \
+  --extension "$script_dir/agents/junior-silva/extensions/junior-silva-legal-context.ts" \
+  --extension "$script_dir/agents/junior-silva/extensions/junior-silva-scope-guard.ts" \
+  --extension "$script_dir/agents/junior-silva/extensions/legal-research-citation-delivery.ts" \
+  --extension "$script_dir/agents/junior-silva/extensions/librechat-preview-delivery.ts" \
+  --extension "$script_dir/agents/junior-silva/extensions/junior-silva-local-trace.ts" \
+  --skill "$script_dir/agents/junior-silva/skills" \
   "$@"

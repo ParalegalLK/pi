@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { env, projectRoot } from "../core/environment.mjs";
+import { agent, agentFolder, env, projectRoot } from "../core/environment.mjs";
 
 const cli = path.join(projectRoot, "packages", "coding-agent", "dist", "bundle", "cli.js");
 const args = [
 	cli, "--tui-mode", "regular", "--approve",
-	"--extension", path.join(projectRoot, ".pi", "extensions", "junior-silva-legal-context.ts"),
-	"--extension", path.join(projectRoot, ".pi", "extensions", "junior-silva-scope-guard.ts"),
-	"--extension", path.join(projectRoot, ".pi", "extensions", "legal-research-citation-delivery.ts"),
-	"--extension", path.join(projectRoot, ".pi", "extensions", "librechat-preview-delivery.ts"),
-	"--extension", path.join(projectRoot, ".pi", "extensions", "junior-silva-local-trace.ts"),
+	...[...agent.extensions, ...agent.cliExtensions].flatMap((name) => ["--extension", path.join(agentFolder, "extensions", name)]),
+	// Pi finds the shared skills in .agents/skills itself.
+	"--skill", path.join(agentFolder, "skills"),
 ];
 if (env("PI_PROVIDER")) args.push("--provider", env("PI_PROVIDER"));
 if (env("PI_MODEL")) args.push("--model", env("PI_MODEL"));

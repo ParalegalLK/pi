@@ -3,7 +3,7 @@ import { lstat, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { chatFolders, currentChat, readChatFile } from "./chat-scope.mjs";
-import { artifactsRoot, env, requiredEnv } from "./environment.mjs";
+import { agent, artifactsRoot, env, requiredEnv } from "./environment.mjs";
 import { download } from "./http.mjs";
 import { preparePreview } from "./previews.mjs";
 
@@ -90,7 +90,7 @@ export async function publishWorkspaceArtifact(filename, title) {
 	// The bridge makes the preview, rather than trusting the agent to invent HTML in its reply. The
 	// download doesn't depend on it: a file it can't preview is published with no preview card.
 	const preview = await preparePreview(destination, title).catch((error) => {
-		console.warn(`[junior-silva-v2] No preview for ${name}: ${error?.message || error}`);
+		console.warn(`[${agent.logName}] No preview for ${name}: ${error?.message || error}`);
 		return { kind: "none", title: title?.trim() || name, markup: "" };
 	});
 	return {

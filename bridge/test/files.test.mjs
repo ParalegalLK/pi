@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { extensionForMime, inputFile, markdownLinks, stripServiceFileLinks } from "../core/files.mjs";
-import { translatedOutputName } from "../services/translator.mjs";
 
 // inputFile reads through the chat scope; the native mode lets it read these temporary files.
 process.env.JS_NATIVE_DEV = "1";
@@ -37,15 +36,6 @@ test("markdownLinks does not absorb text from preceding lines", () => {
 		{ label: "Download as PDF", url: "https://example.test/download?file=/app/shared/translated.pdf" },
 		{ label: "Download as DOCX", url: "https://example.test/download?file=/app/shared/translated.docx" },
 	]);
-});
-
-test("translatedOutputName preserves the extension from the translator file query", () => {
-	assert.equal(translatedOutputName({ label: "Download as DOCX", url: "https://example.test/download?file=/app/shared/my%20translation.docx" }), "my translation.docx");
-	assert.equal(translatedOutputName({ label: "View as Text", url: "https://example.test/download?file=/app/shared/my-translation.md" }), "my-translation.md");
-});
-
-test("translatedOutputName falls back to a typed stable name", () => {
-	assert.equal(translatedOutputName({ label: "Download as PDF", url: "https://example.test/download" }, 2), "translated-document-3.pdf");
 });
 
 test("stripServiceFileLinks removes translator download URLs", () => {

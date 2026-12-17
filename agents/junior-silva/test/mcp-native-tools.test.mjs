@@ -3,9 +3,9 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { compactToolResult, dispatchMcpRequest, mcpTools } from "../mcp/server.mjs";
+import { compactToolResult, dispatchMcpRequest, mcpTools } from "../../../bridge/mcp/server.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 test("MCP exposes native legal review and drafting tools instead of external reviewer/drafter tools", async (t) => {
 	const child = spawn(process.execPath, ["bridge/mcp/server.mjs"], { cwd: root, stdio: ["pipe", "pipe", "pipe"] });

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { booleanEnv, dataRoot, env } from "./environment.mjs";
+import { agent, booleanEnv, dataRoot, env } from "./environment.mjs";
 
 const REDACTED = "[REDACTED]";
 const DEFAULT_MAX_VALUE_BYTES = 256 * 1024;
@@ -140,7 +140,7 @@ export function createRequestTrace({ requestId = `trace-${randomUUID()}`, sessio
 	let queue = Promise.resolve();
 
 	function enqueue(task) {
-		queue = queue.then(task).catch((error) => console.error(`[junior-silva-v2][trace] ${error?.message || error}`));
+		queue = queue.then(task).catch((error) => console.error(`[${agent.logName}][trace] ${error?.message || error}`));
 		return queue;
 	}
 

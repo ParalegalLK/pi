@@ -5,7 +5,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import mammoth from "mammoth";
 import pdfParse from "pdf-parse/lib/pdf-parse.js";
 import { currentChat, readChatFile } from "./chat-scope.mjs";
-import { env } from "./environment.mjs";
+import { agent, env } from "./environment.mjs";
 
 async function docxText(bytes) {
 	const result = await mammoth.extractRawText({ buffer: bytes });
@@ -81,7 +81,7 @@ const parserJobErrors = new Map([
 	["preparation_timeout", "the parser timed out"],
 ]);
 const parserRefusals = new Map([
-	[401, "the parser refused Junior Silva's key"],
+	[401, `the parser refused ${agent.name}'s key`],
 	[413, "the file is larger than the parser's 25 MB limit"],
 	[429, "the parser is busy with other documents; try again in a minute"],
 	[503, "the parser's upload API is switched off"],

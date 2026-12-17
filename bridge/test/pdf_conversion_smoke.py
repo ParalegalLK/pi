@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix="review-pdf-test-") as directory:
     source_margins = tuple(getattr(source.sections[0], f"{side}_margin") for side in ("top", "bottom", "left", "right"))
     source_images = len(source.inline_shapes)
     findings.write_text(json.dumps({"accepted": [{"anchor_text": "The Developer assigns all existing source code to the Client immediately.", "classification": "material_commercial_risk", "explanation": "The clause assigns existing code.", "recommendation": "Protect background IP."}]}), encoding="utf-8")
-    result = subprocess.run([sys.executable, str(renderer), "--source", str(pdf), "--findings", str(findings), "--output", str(out)], capture_output=True, text=True, check=True)
+    result = subprocess.run([sys.executable, str(renderer), "--source", str(pdf), "--findings", str(findings), "--output", str(out), "--author", "Junior Silva", "--initials", "JS"], capture_output=True, text=True, check=True)
     summary = json.loads(result.stdout)
     assert summary["annotated_count"] == 1, summary
     assert "reconstructed" in summary["formatting_notice"], summary

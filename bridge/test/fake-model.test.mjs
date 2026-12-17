@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { ask, askStreaming, brokenDownloadLink, GEMINI_SETTINGS, GEMINI_TEST_MODEL, piProcesses, processSettings, PROXY_REAL_KEY, send, startBridgeWithFakeModel, TEST_MODEL } from "./fake-model/bridge.mjs";
+import { agentFolder } from "../core/environment.mjs";
 import { startFakeModel } from "./fake-model/server.mjs";
 
 let fake;
@@ -124,6 +125,7 @@ test("real Pi answers through the proxy, which adds the real key, with the real 
 	assert.equal(request.body.model, TEST_MODEL);
 	assert.equal(request.body.stream, true);
 	assert.ok(request.body.tools.some((tool) => /(^|__)legal_validate_draft$/.test(tool.name)), "the bridge's MCP tools were listed");
+	assert.ok(JSON.stringify(request.body.system).includes(`${agentFolder}/skills/`), "the agent's own skills were listed");
 });
 
 test("real Pi calls a real tool through the gateway, and gets its real result", async () => {

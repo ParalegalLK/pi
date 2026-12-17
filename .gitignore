@@ -26,7 +26,7 @@ bridge/node_modules/
 bridge/pi-agent/
 bridge/test-data/
 # The bridge's old folder. An older checkout can still hold users' files there.
-junior-silva/
+/junior-silva/
 
 # Local test artifacts created outside the mounted Junior Silva workspace.
 workspace/

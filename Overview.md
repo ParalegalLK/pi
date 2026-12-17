@@ -50,7 +50,7 @@ LibreChat custom endpoint│ legal scope + chronology extension      │
 | LOCAL_CLI_SETUP.md | Step-by-step Windows, Linux/WSL and Docker local CLI guide. |
 | bridge/cli/docker-cli.mjs | Starts the same Pi configuration in the optional Docker CLI profile. |
 | bridge/server/openai.mjs | OpenAI-compatible HTTP/SSE endpoint used by LibreChat. |
-| bridge/mcp/server.mjs | Standards-compliant stdio MCP server exposing specialist tools. |
+| bridge/mcp/server.mjs | Standards-compliant stdio MCP server exposing the agent's tools. |
 
 The HTTP endpoint provides /health, /v1/models, /v1/chat/completions, and protected artifact-download routes. It serializes a conversation key so related turns do not race each other, translates MCP progress into SSE reasoning_content, and persists Pi sessions beneath the configured data root.
 
@@ -67,51 +67,62 @@ This intentionally omits ordinary upstream Pi source folders such as packages an
 ~~~text
 pi/
 ├── .agents/
-│   └── skills/                              copied artifact-production skills
-│       ├── doc-coauthoring/                 optional coauthoring guidance
+│   └── skills/                              copied artifact-production skills, shared by every agent
 │       ├── docx/                            DOCX generation, OOXML and helpers
-│       ├── legal-docx-build/                legal numbering/rendering scripts
 │       ├── pdf/                             PDF extraction, creation and checks
 │       ├── pptx/                            PowerPoint creation and utilities
-│       ├── sri-lankan-legal-drafting/       native legal-drafting decision guidance
-│       ├── sri-lankan-legal-final-answer/   final legal-answer synthesis guidance
-│       ├── sri-lankan-legal-research/       direct catalogue versus legal-analysis routing
-│       ├── sri-lankan-legal-review/         evidence-first native review guidance
-│       ├── sri-lankan-legal-translation/    document translation jobs: start, check, deliver
-│       ├── writing-style/                   writing-quality guidance
 │       └── xlsx/                            workbook creation/recalculation guidance
 ├── .pi/
-│   ├── mcp.json                             registers the local direct MCP server
-│   └── extensions/
-│       ├── junior-silva-legal-context.ts    scope, greeting/refusal, Colombo time,
-│       │                                    artifact-skill instructions and preview policy
-│       ├── junior-silva-scope-guard.ts      shared request and tool access checks
-│       ├── junior-silva-local-trace.ts      interactive CLI trace capture
-│       ├── legal-research-citation-delivery.ts
-│       │                                    preserves/restores RAG authority hyperlinks
-│       └── librechat-preview-delivery.ts    inserts prepared Artifact markup into final output
-├── bridge/
+│   └── mcp.json                             registers the local direct MCP server
+├── agents/                                  one folder per agent; AGENT in .env picks it
+│   └── junior-silva/
+│       ├── profile.mjs                      its names and texts, which the shared code in bridge/ reads
+│       ├── extensions/
+│       │   ├── junior-silva-legal-context.ts    scope, greeting/refusal, Colombo time,
+│       │   │                                    artifact-skill instructions and preview policy
+│       │   ├── junior-silva-scope-guard.ts      shared request and tool access checks
+│       │   ├── junior-silva-local-trace.ts      interactive CLI trace capture
+│       │   ├── legal-research-citation-delivery.ts
+│       │   │                                    preserves/restores RAG authority hyperlinks
+│       │   └── librechat-preview-delivery.ts    inserts prepared Artifact markup into final output
+│       ├── skills/
+│       │   ├── doc-coauthoring/                 optional coauthoring guidance
+│       │   ├── legal-docx-build/                legal numbering/rendering scripts
+│       │   ├── sri-lankan-legal-drafting/       native legal-drafting decision guidance
+│       │   ├── sri-lankan-legal-final-answer/   final legal-answer synthesis guidance
+│       │   ├── sri-lankan-legal-research/       direct catalogue versus legal-analysis routing
+│       │   ├── sri-lankan-legal-review/         evidence-first native review guidance
+│       │   ├── sri-lankan-legal-translation/    document translation jobs: start, check, deliver
+│       │   └── writing-style/                   writing-quality guidance
+│       ├── tools/
+│       │   ├── index.mjs                        the tool list: names, descriptions and the code behind each
+│       │   ├── lex-legislation-sources.mjs      Lex Act/section and amendment retrieval
+│       │   ├── precedents.mjs                   read-only private drafting-precedent retrieval
+│       │   ├── rag.mjs                          RAG Chat Server adapter and authority extraction
+│       │   ├── translator.mjs                   document/text translator adapters
+│       │   └── typesense-legal-sources.mjs      bounded direct legal-source detail retrieval
+│       └── test/                                tests of the tools, the tool list and the prompt
+├── bridge/                                  shared by every agent
 │   ├── cli/
 │   │   └── docker-cli.mjs                   Docker CLI launcher with configured extensions
 │   ├── core/
+│   │   ├── agent.mjs                        loads the folder and profile of the agent that AGENT names
 │   │   ├── document-text.mjs                PDF/DOCX/text extraction; multi-file review packets
-│   │   ├── environment.mjs                  .env loader and configured runtime roots
+│   │   ├── draft-check.mjs                  draft hygiene: open placeholders and headings
+│   │   ├── environment.mjs                  .env loader, the agent's profile and configured runtime roots
 │   │   ├── files.mjs                        validation, localization, HMAC links, publishing
 │   │   ├── http.mjs                         JSON/SSE request helpers and redacted diagnostics
 │   │   ├── legal-research.mjs               extracts RAG authorities/delivery metadata
 │   │   ├── legal-scope.mjs                  sensitive request and tool safety checks
-│   │   ├── lex-legislation-sources.mjs      Lex Act/section and amendment retrieval
 │   │   ├── native-review.mjs                source anchors, clause inventory, coverage audit, validated reports
-│   │   ├── precedents.mjs                   read-only private drafting-precedent retrieval and draft hygiene
 │   │   ├── previews.mjs                     safe DOCX/PDF/PPTX/XLSX/Markdown/text/JSON previews
 │   │   ├── review-render.mjs                invokes native DOCX renderer
 │   │   ├── trace.mjs                        local JSON/JSONL tracing and redaction
-│   │   ├── typesense-legal-sources.mjs      bounded direct legal-source detail retrieval
 │   │   └── time.mjs                         Colombo temporal context for current-source research
 │   ├── mcp/
 │   │   ├── launcher.mjs                     Pi's tool helper on the laptop: sends tool calls to the bridge
 │   │   ├── sandbox-launcher.mjs             Pi's tool helper in the Pi image: forwards only, no tool code
-│   │   └── server.mjs                       MCP protocol implementation and tool declarations
+│   │   └── server.mjs                       MCP protocol implementation; the tools come from the agent's folder
 │   ├── review/
 │   │   ├── render_review_docx.py            source-anchored DOCX comments/highlights renderer
 │   │   └── render_review_docx.ps1           Windows/WSL renderer wrapper
@@ -125,21 +136,18 @@ pi/
 │   ├── services/
 │   │   ├── drafter.mjs                      legacy adapter retained temporarily; not exposed by production MCP
 │   │   ├── preview.mjs                      presentation adapter around core/previews
-│   │   ├── rag.mjs                          RAG Chat Server adapter and authority extraction
 │   │   ├── reviewer.mjs                     legacy adapter retained temporarily; not exposed by production MCP
-│   │   ├── translator.mjs                   document/text translator adapters
 │   │   └── web.mjs                          Serper legal-news/current-law search
 │   └── test/
+│       ├── agent.test.mjs                   picking the agent, and its profile matching its files
 │       ├── files.test.mjs                   artifact/input safety tests
 │       ├── openai-uploads.test.mjs           current-turn upload, history suppression and deduplication tests
 │       ├── legal-research.test.mjs          linked-authority delivery tests
-│       ├── mcp-native-tools.test.mjs         native review/drafting MCP contract tests
 │       ├── native-review.test.mjs            document-set, anchors and review rendering tests
 │       ├── pdf_conversion_smoke.py          conversion, cover/source sections and image smoke test
 │       ├── review-render.test.mjs           DOCX comments, highlights and formatting tests
 │       ├── trace.test.mjs                   structured local trace tests
 │       ├── time.test.mjs                    Colombo temporal-context tests
-│       ├── typesense-legal-sources.test.mjs direct-source contract tests
 │       ├── isolation/                       the isolation check's probe, attack model and image scan (scripts/js-isolation-check.sh)
 │       └── fixtures/                        non-sensitive test fixtures
 ├── .dockerignore                            keeps secrets/runtime data out of Docker context
@@ -188,11 +196,11 @@ When Pi calls librechat_prepare_document_preview, this extension captures the sa
 
 ### Scope and tracing extensions
 
-[junior-silva-scope-guard.ts](.pi/extensions/junior-silva-scope-guard.ts) uses [legal-scope.mjs](bridge/core/legal-scope.mjs) to guard selected sensitive requests and tool operations. [junior-silva-local-trace.ts](.pi/extensions/junior-silva-local-trace.ts) captures direct CLI traces. The OpenAI host records its own trace events through [trace.mjs](bridge/core/trace.mjs). See [LOGGING.md](LOGGING.md) for locations, settings and local viewing; logs may contain confidential legal material and require restricted access.
+[junior-silva-scope-guard.ts](agents/junior-silva/extensions/junior-silva-scope-guard.ts) uses [legal-scope.mjs](bridge/core/legal-scope.mjs) to guard selected sensitive requests and tool operations. [junior-silva-local-trace.ts](agents/junior-silva/extensions/junior-silva-local-trace.ts) captures direct CLI traces. The OpenAI host records its own trace events through [trace.mjs](bridge/core/trace.mjs). See [LOGGING.md](LOGGING.md) for locations, settings and local viewing; logs may contain confidential legal material and require restricted access.
 
 ## MCP tools and contracts
 
-All tools are declared in bridge/mcp/server.mjs and exposed directly by .pi/mcp.json.
+All tools are declared in agents/junior-silva/tools/index.mjs, served by bridge/mcp/server.mjs and exposed directly by .pi/mcp.json.
 
 | Tool | What it does | Important contract |
 | --- | --- | --- |
@@ -245,7 +253,7 @@ librechat_prepare_document_preview supports DOCX, PDF, PPTX, XLSX, Markdown, TXT
 
 ## Skills, code execution and security boundary
 
-The copied .agents/skills are deliberately available to Pi. Current CLI and hosted bridge launches **do not pass the no-builtin-tools flag**. This allows Pi to read skill instructions and run their scripts/code for legal work products such as presentations, spreadsheets, PDFs and documents.
+The copied .agents/skills, and the agent's own in agents/junior-silva/skills, are deliberately available to Pi. Current CLI and hosted bridge launches **do not pass the no-builtin-tools flag**. This allows Pi to read skill instructions and run their scripts/code for legal work products such as presentations, spreadsheets, PDFs and documents.
 
 That is functional but it is a material deployment boundary: the legal-scope extension is an agent-policy guardrail, not a security sandbox. A production deployment that accepts untrusted public users should isolate the Pi process, writable workspace and egress at the container/host level, and should not rely solely on prompts to protect the repository or secrets.
 
@@ -326,7 +334,7 @@ TESTING.md is the product acceptance checklist. It requires focused tests for a 
 Useful focused commands:
 
 ~~~powershell
-node --test bridge/test/files.test.mjs bridge/test/legal-research.test.mjs bridge/test/time.test.mjs bridge/test/native-review.test.mjs bridge/test/mcp-native-tools.test.mjs
+AGENT=junior-silva node --test bridge/test/files.test.mjs bridge/test/legal-research.test.mjs bridge/test/time.test.mjs bridge/test/native-review.test.mjs agents/junior-silva/test/mcp-native-tools.test.mjs
 node --check bridge/mcp/server.mjs
 node --check bridge/server/openai.mjs
 git diff --check

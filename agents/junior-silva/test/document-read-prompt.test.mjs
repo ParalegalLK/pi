@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import juniorSilvaLegalContext from "../../.pi/extensions/junior-silva-legal-context.ts";
-import { mcpTools } from "../mcp/server.mjs";
+import juniorSilvaLegalContext from "../extensions/junior-silva-legal-context.ts";
+import { mcpTools } from "../../../bridge/mcp/server.mjs";
 
 // Builds the system prompt the way Pi does: every before_agent_start handler extends it in turn.
 function systemPrompt() {

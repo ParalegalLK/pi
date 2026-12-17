@@ -1,4 +1,4 @@
-import { booleanEnv, env, requiredEnv } from "./environment.mjs";
+import { booleanEnv, env, requiredEnv } from "../../../bridge/core/environment.mjs";
 
 const MAX_RESULTS = 8;
 const DEFAULT_FIELD_CHARS = 12_000;

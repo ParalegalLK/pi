@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, open, readlink, realpath } from "node:fs/promises";
 import path from "node:path";
-import { artifactsRoot, booleanEnv, dataRoot, requiredEnv, uploadsRoot, workspaceRoot } from "./environment.mjs";
+import { agent, artifactsRoot, booleanEnv, dataRoot, requiredEnv, uploadsRoot, workspaceRoot } from "./environment.mjs";
 
 const USERS_ROOT = path.join(dataRoot, "users");
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -97,7 +97,7 @@ async function openChatFile(filename, { only, flags = constants.O_RDONLY } = {})
 	const absolute = path.resolve(String(filename));
 	const name = path.basename(absolute);
 	const refuse = (reason) => {
-		console.warn(`[junior-silva-v2] Refused a file for chat ${chat.chatHash ?? "native"}: ${reason}`);
+		console.warn(`[${agent.logName}] Refused a file for chat ${chat.chatHash ?? "native"}: ${reason}`);
 		return Object.assign(new Error(FILE_NOT_FOUND), { refused: true });
 	};
 	let handle;

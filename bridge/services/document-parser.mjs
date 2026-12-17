@@ -1,6 +1,7 @@
 import path from "node:path";
 import { currentChat, readChatFile } from "../core/chat-scope.mjs";
 import { documentFingerprint, extractDocumentText, PARSER_FORMATS, parsedMarkdown, parserSettings, saveText } from "../core/document-text.mjs";
+import { agent } from "../core/environment.mjs";
 
 // document_read: Pi reads an uploaded document, a scan included, without spending its own model
 // tokens on the file. The document parser turns it into Markdown; the full Markdown is saved in the
@@ -45,7 +46,7 @@ export async function readDocument(args, { onProgress = () => {} } = {}) {
 	const complete = markdown.length <= PREVIEW_CHARACTERS;
 	const pages = pageCount(markdown);
 	// Sizes and timing only: never the document's text or its name.
-	console.log(`[junior-silva-v2] document_read: ${readBy}${reused ? " (reused)" : ""}, ${markdown.length} characters, ${pages ?? "?"} pages, ${Date.now() - started} ms`);
+	console.log(`[${agent.logName}] document_read: ${readBy}${reused ? " (reused)" : ""}, ${markdown.length} characters, ${pages ?? "?"} pages, ${Date.now() - started} ms`);
 	return {
 		file: file.name,
 		read_by: readBy,

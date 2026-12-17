@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { currentChat } from "../core/chat-scope.mjs";
-import { env, requiredEnv } from "../core/environment.mjs";
-import { describeArtifact, inputFile, markdownLinks, operationDirectory, safeFilename, saveRemoteFile, stripServiceFileLinks } from "../core/files.mjs";
-import { requestCompletion } from "../core/http.mjs";
+import { currentChat } from "../../../bridge/core/chat-scope.mjs";
+import { env, requiredEnv } from "../../../bridge/core/environment.mjs";
+import { describeArtifact, inputFile, markdownLinks, operationDirectory, safeFilename, saveRemoteFile, stripServiceFileLinks } from "../../../bridge/core/files.mjs";
+import { requestCompletion } from "../../../bridge/core/http.mjs";
 import { usageHeaders } from "./rag.mjs";
 
 const translatorBase = () => env("TRANSLATOR_BASE_URL", "https://www.devtranslate.paralegal.lk/api").replace(/\/$/, "");

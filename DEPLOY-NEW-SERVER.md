@@ -124,6 +124,7 @@ for i in 1 2 3 4; do openssl rand -hex 32; done
 
 | Setting | What to put |
 |---|---|
+| `AGENT` | `junior-silva`. Which agent this server runs: the name of its folder in `agents/` |
 | `PI_PROVIDER`, `PI_MODEL`, `PI_THINKING` | The default, used when a message picks nothing: `google`, `gemini-3.8-flash`, `medium` |
 | `JS_ALLOWED_MODELS` | The models users may pick, for example `google/gemini-3.8-flash,anthropic/claude-opus-5-5`. It must include the default. Each model needs its provider's key |
 | `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | From the team. Anthropic only if a Claude model is allowed |
@@ -358,7 +359,7 @@ git log --oneline -1
 docker compose build junior-silva-v2
 docker compose up -d
 ```
-- **If the update changed more than the bridge** (`packages/`, `scripts/`, the `Dockerfile`), rebuild everything instead: `bash setup-junior-silva-v2.sh --mode docker`, in the background as in step 8.
+- **If the update changed more than the bridge** (`packages/`, `scripts/`, `agents/`, the `Dockerfile`), rebuild everything instead: `bash setup-junior-silva-v2.sh --mode docker`, in the background as in step 8.
 - **Run the isolation check again** after every update (step 9b).
 
 **Rolling back:**
@@ -392,6 +393,7 @@ docker compose up -d
 | Health `000` right after `docker compose up -d` | The bridge is still starting. Wait about 15 seconds |
 | The bridge keeps restarting | Read `docker compose logs junior-silva-v2 --tail 30`. The start check names the problem, for example: |
 | … "`<model>` isn't in Pi's model catalog in this image" | Remove that model from `JS_ALLOWED_MODELS`. Or rebuild all 3 images without the cache, so they get today's model list (about 45 minutes): `docker compose build --no-cache junior-silva-v2 junior-silva-runner junior-silva-pi`, then `docker compose up -d` |
+| … "AGENT is not configured in .env" | Add `AGENT=junior-silva` to `.env`, then `docker compose up -d` |
 | … "`GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`) is not configured in .env" | An allowed model needs its provider's key in `.env` |
 | … "PI_PROVIDER and PI_MODEL … so JS_ALLOWED_MODELS must include them" | Add the default model to `JS_ALLOWED_MODELS` |
 | The setup script says "Docker has no gVisor runtime (runsc)" | Redo step 5 |

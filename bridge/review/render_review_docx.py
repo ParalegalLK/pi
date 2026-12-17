@@ -71,7 +71,7 @@ def comment_text(finding):
     ] if part)
 
 
-def annotate_paragraph(paragraph, finding):
+def annotate_paragraph(paragraph, finding, author, initials):
     anchor = finding.get("anchor_text", "")
     runs = list(paragraph.runs)
     # Work from direct Word runs rather than clearing/rebuilding the paragraph.
@@ -134,9 +134,9 @@ def annotate_paragraph(paragraph, finding):
     # text crosses several differently formatted runs.
     document = getattr(paragraph.part, "document", None)
     if document is not None and hasattr(document, "add_comment"):
-        document.add_comment(highlighted_runs, comment_text(finding), author="Junior Silva", initials="JS")
+        document.add_comment(highlighted_runs, comment_text(finding), author=author, initials=initials)
     else:
-        highlighted_runs[0].add_comment(comment_text(finding), author="Junior Silva", initials="JS")
+        highlighted_runs[0].add_comment(comment_text(finding), author=author, initials=initials)
     return True
 
 
@@ -286,6 +286,8 @@ def main():
     parser.add_argument("--source-text")
     parser.add_argument("--title", default="Sri Lankan Legal Review")
     parser.add_argument("--perspective", default="")
+    parser.add_argument("--author", required=True)
+    parser.add_argument("--initials", required=True)
     args = parser.parse_args()
     findings = json.loads(Path(args.findings).read_text(encoding="utf-8"))
     categories = findings.get("categories") if isinstance(findings, dict) else None
@@ -324,7 +326,7 @@ def main():
     for finding in findings:
         annotated = False
         for paragraph in document_paragraphs(document):
-            if annotate_paragraph(paragraph, finding):
+            if annotate_paragraph(paragraph, finding, args.author, args.initials):
                 annotated = True
                 break
         annotation_ledger.append({

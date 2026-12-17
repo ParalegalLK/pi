@@ -7,7 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import codingAgentPackage from "../../packages/coding-agent/package.json" with { type: "json" };
 import { createChatFolders, requestIdentity, resolveChatScope, runInChat } from "../core/chat-scope.mjs";
-import { artifactsRoot, env, projectRoot, requiredEnv } from "../core/environment.mjs";
+import { agent, agentFolder, artifactsRoot, env, projectRoot, requiredEnv } from "../core/environment.mjs";
 import { extensionForMime, mimeType, publishWorkspaceArtifact, repairDownloadLinks, resolveArtifactRequest, safeFilename } from "../core/files.mjs";
 import { newestRequestedArtifact, requestedSlideCount } from "../core/artifact-delivery.mjs";
 import { createRequestTrace } from "../core/trace.mjs";
@@ -162,7 +162,7 @@ async function loadUploadManifest(directory) {
 		const parsed = JSON.parse(await readFile(uploadManifestPath(directory), "utf8"));
 		if (parsed?.version === 1 && parsed?.files && typeof parsed.files === "object" && parsed?.sourceIds && typeof parsed.sourceIds === "object") return parsed;
 	} catch (caught) {
-		if (!(caught && typeof caught === "object" && "code" in caught && caught.code === "ENOENT")) console.warn("[junior-silva-v2] Ignoring an invalid upload manifest");
+		if (!(caught && typeof caught === "object" && "code" in caught && caught.code === "ENOENT")) console.warn(`[${agent.logName}] Ignoring an invalid upload manifest`);
 	}
 	return { version: 1, files: {}, sourceIds: {} };
 }
@@ -458,6 +458,7 @@ function agentEnvironment(folders, requestWorkspace, runToken, settingsFolder) {
 		// No catalog refreshes or downloads. Model calls and tools aren't affected.
 		PI_OFFLINE: "1",
 		PI_TELEMETRY: "0",
+		AGENT: path.basename(agentFolder),
 		JUNIOR_SILVA_MCP_GATEWAY_URL: `http://${LOCAL_PI_ADDRESS}:${GATEWAY_PORT}/internal/mcp`,
 		JS_RUN_TOKEN: runToken,
 		JUNIOR_SILVA_DATA_ROOT: path.dirname(artifactsRoot),
@@ -578,10 +579,9 @@ function localPiArgs(sessionId, choice) {
 		"--mode", "json", "--approve", "--session-id", sessionId,
 		// Project extensions are explicit so the hosted endpoint behaves exactly
 		// like the local CLI, even when Pi's discovery configuration changes.
-		"--extension", path.join(projectRoot, ".pi", "extensions", "junior-silva-legal-context.ts"),
-		"--extension", path.join(projectRoot, ".pi", "extensions", "junior-silva-scope-guard.ts"),
-		"--extension", path.join(projectRoot, ".pi", "extensions", "legal-research-citation-delivery.ts"),
-		"--extension", path.join(projectRoot, ".pi", "extensions", "librechat-preview-delivery.ts"),
+		...agent.extensions.flatMap((name) => ["--extension", path.join(agentFolder, "extensions", name)]),
+		// Pi finds the shared skills in .agents/skills itself.
+		"--skill", path.join(agentFolder, "skills"),
 	];
 	args.push("--provider", choice.provider, "--model", choice.model, "--thinking", choice.thinking);
 	return args;
@@ -667,7 +667,7 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, onThink
 						if (event.type === "message_update" && event.assistantMessageEvent?.type === "message_end") {
 							recordAssistantUsage({ ...event.assistantMessageEvent.message, usage: event.usage });
 						}
-						if (event.type === "message_end" && event.message?.role === "custom" && event.message?.customType === "junior-silva-scope" && typeof event.message?.content === "string") {
+						if (event.type === "message_end" && event.message?.role === "custom" && event.message?.customType === agent.scopeMessageType && typeof event.message?.content === "string") {
 							finalText = event.message.content;
 							stopReason = undefined;
 						}
@@ -708,7 +708,7 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, onThink
 				pi.stop();
 			};
 			const onStop = () => {
-				console.log(`[junior-silva-v2] Stopping the run for chat ${chat.chatHash}, because its connection closed.`);
+				console.log(`[${agent.logName}] Stopping the run for chat ${chat.chatHash}, because its connection closed.`);
 				stopPi(new Error("The run was stopped"));
 			};
 			const timeout = setTimeout(() => stopPi(new Error("Pi request timed out")), timeoutMs);
@@ -727,7 +727,7 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, onThink
 				if (ending.exitCode !== 0) return reject(new Error(`Pi exited with code ${ending.exitCode ?? "unknown"} (${ending.reason})${ending.detail ? `: ${ending.detail}` : ""}`));
 				const answer = finishedAnswer(finalText, stopReason);
 				if (!answer) return reject(new Error("Pi returned no final answer"));
-				if (stopReason !== undefined && stopReason !== "stop") console.error(`[junior-silva-v2] Pi's run for chat ${chat.chatHash} ended early: ${`${stopReason}: ${failure || "no details"}`.replace(/\s+/g, " ").slice(0, 320)}`);
+				if (stopReason !== undefined && stopReason !== "stop") console.error(`[${agent.logName}] Pi's run for chat ${chat.chatHash} ended early: ${`${stopReason}: ${failure || "no details"}`.replace(/\s+/g, " ").slice(0, 320)}`);
 				void appendedSessionUsage(chat.folders.sessions, sessionSizesBefore).then((persistedUsage) => {
 					resolve({ answer, usage: openAiUsage(persistedUsage) || openAiUsage(usageTotals), elapsedMs: Date.now() - startedAt, artifactPublished, requestWorkspace });
 				}).catch(reject);
@@ -751,7 +751,7 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, onThink
 async function runPi(options) {
 	const first = await runPiOnce(options);
 	if (!first.noStart) return first;
-	console.error(`[junior-silva-v2] Pi didn't start in time for chat ${options.chat.chatHash}, so it gets one more try.`);
+	console.error(`[${agent.logName}] Pi didn't start in time for chat ${options.chat.chatHash}, so it gets one more try.`);
 	const second = await runPiOnce({ ...options, requestId: `chatcmpl-${randomUUID()}`, attempt: `${options.attempt || "initial"}_retry` });
 	if (second.noStart) throw new Error("Pi didn't start in time, twice");
 	return second;
@@ -884,7 +884,7 @@ if (PI_EXECUTOR === "container") {
 	slotPool = createSlotPool(SLOT_COUNT, SLOT_WAIT_MS);
 }
 // One user's failed request must not end the process serving every other user.
-process.on("unhandledRejection", (reason) => console.error(`[junior-silva-v2] Unhandled rejection: ${reason?.stack || reason}`));
+process.on("unhandledRejection", (reason) => console.error(`[${agent.logName}] Unhandled rejection: ${reason?.stack || reason}`));
 await Promise.all([mkdir(AGENT_ROOT, { recursive: true }), mkdir(auditRoot, { recursive: true })]);
 // Settings folders left behind by a crash aren't in use any more.
 await rm(RUNS_ROOT, { recursive: true, force: true });
@@ -966,7 +966,7 @@ const server = createServer(async (req, res) => {
 			}));
 			// A model can break a download link it copies into its answer, so the exact link goes back in first.
 			const { text: answer, repaired } = await repairDownloadLinks(result.answer, chat);
-			if (repaired) console.warn(`[junior-silva-v2] Repaired ${repaired} download link(s) in answer ${id}.`);
+			if (repaired) console.warn(`[${agent.logName}] Repaired ${repaired} download link(s) in answer ${id}.`);
 			// LibreChat's meter gets the whole request: each Pi run, a repair run's too, and each RAG call.
 			const usage = sumOpenAiUsage(openAiUsage(metering.pi.totals) || result.usage, ...metering.toolUsage);
 			const delivered = trace.delivery();
@@ -988,18 +988,18 @@ const server = createServer(async (req, res) => {
 		// Nobody is waiting for an answer, and a stop isn't a failure.
 		if (stop.signal.aborted) return;
 		// Not a failure either, but a sign that more slots are needed.
-		if (error?.busy) console.warn(`[junior-silva-v2] A message got the busy answer: no slot was free within ${SLOT_WAIT_MS} ms.`);
-		else console.error(`[junior-silva-v2] ${error?.stack || error}`);
+		if (error?.busy) console.warn(`[${agent.logName}] A message got the busy answer: no slot was free within ${SLOT_WAIT_MS} ms.`);
+		else console.error(`[${agent.logName}] ${error?.stack || error}`);
 		const status = Number(error?.status || 500);
-		const message = status < 500 ? error.message : "Junior Silva could not complete this request. Please retry or contact the administrator.";
-		if (!res.headersSent) return json(res, status, { error: { message, type: "junior_silva_error" } });
+		const message = status < 500 ? error.message : `${agent.name} could not complete this request. Please retry or contact the administrator.`;
+		if (!res.headersSent) return json(res, status, { error: { message, type: agent.errorType } });
 		if (!res.writableEnded) { streamDelta(res, `chatcmpl-${randomUUID()}`, "content", message); res.end("data: [DONE]\n\n"); }
 	}
 });
 
 // The gateway starts first, so "listening" means Pi's tool calls can be served too.
 await startGateway();
-server.listen(PORT, HOST, () => console.log(`[junior-silva-v2] listening on ${HOST}:${PORT}`));
+server.listen(PORT, HOST, () => console.log(`[${agent.logName}] listening on ${HOST}:${PORT}`));
 }
 
 export { agentEnvironment, conversationUploadPaths, fileCandidates, finishedAnswer, messageText, piPrompt, publishRecoveredArtifact, saveUploads, serveArtifact, splitTextEnvelope, textUploads };

@@ -14,10 +14,10 @@ process.env.JUNIOR_SILVA_ARTIFACT_SECRET = "test-artifact-secret";
 process.env.TRANSLATOR_API_KEY = "test-translator-key";
 delete process.env.JS_NATIVE_DEV;
 
-const { createChatFolders, runInChat } = await import("../core/chat-scope.mjs");
-const { simplePdf } = await import("./fixtures/simple-pdf.mjs");
-const { dispatchMcpRequest, mcpTools } = await import("../mcp/server.mjs");
-const { documentTranslationStatus, startDocumentTranslation, translateDocument, translateText } = await import("../services/translator.mjs");
+const { createChatFolders, runInChat } = await import("../../../bridge/core/chat-scope.mjs");
+const { simplePdf } = await import("../../../bridge/test/fixtures/simple-pdf.mjs");
+const { dispatchMcpRequest, mcpTools } = await import("../../../bridge/mcp/server.mjs");
+const { documentTranslationStatus, startDocumentTranslation, translateDocument, translatedOutputName, translateText } = await import("../tools/translator.mjs");
 
 const KEY = "test-translator-key";
 const NEW_JOB = "11111111-1111-4111-8111-111111111111";
@@ -300,4 +300,13 @@ test("Pi sees both job tools by their full names, and the one-call document tool
 	const oneCall = mcpTools.find((tool) => tool.name === "translator_siriwardena_translate_document");
 	assert.ok(oneCall, "the one-call document tool is kept");
 	assert.match(oneCall.description, /prefer translator_siriwardena_start_document/);
+});
+
+test("translatedOutputName preserves the extension from the translator file query", () => {
+	assert.equal(translatedOutputName({ label: "Download as DOCX", url: "https://example.test/download?file=/app/shared/my%20translation.docx" }), "my translation.docx");
+	assert.equal(translatedOutputName({ label: "View as Text", url: "https://example.test/download?file=/app/shared/my-translation.md" }), "my-translation.md");
+});
+
+test("translatedOutputName falls back to a typed stable name", () => {
+	assert.equal(translatedOutputName({ label: "Download as PDF", url: "https://example.test/download" }, 2), "translated-document-3.pdf");
 });

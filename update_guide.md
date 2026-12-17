@@ -179,11 +179,12 @@ Read every conflicted file and all three versions. Retain upstream Pi behaviour 
 ### 2. Files needing deliberate V2 preservation
 
 ~~~text
-.pi/extensions/junior-silva-legal-context.ts
-.pi/extensions/legal-research-citation-delivery.ts
-.pi/extensions/librechat-preview-delivery.ts
+agents/junior-silva/extensions/junior-silva-legal-context.ts
+agents/junior-silva/extensions/legal-research-citation-delivery.ts
+agents/junior-silva/extensions/librechat-preview-delivery.ts
 .pi/mcp.json
 .agents/skills/
+agents/
 bridge/core/
 bridge/mcp/
 bridge/server/
@@ -259,7 +260,8 @@ git diff --check
 docker compose config | Out-File -Encoding utf8 .tmp-compose-config.yml
 Remove-Item .tmp-compose-config.yml
 
-$tests = Get-ChildItem -Path bridge/test -Filter '*.test.mjs' | ForEach-Object FullName
+$env:AGENT = 'junior-silva'
+$tests = Get-ChildItem -Path bridge/test, agents/junior-silva/test -Filter '*.test.mjs' | ForEach-Object FullName
 node --test $tests
 docker compose build                   # the bridge and the runner
 docker compose build junior-silva-pi   # the Pi image, which holds Pi itself

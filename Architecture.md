@@ -34,7 +34,7 @@ The model then reasons normally and picks tools. It is not forced through one un
 ## 2. Master prompt, skills, extensions, and tool selection
 
 ### I) Master Prompts
-The Junior Silva application-level master prompt is the instruction blocks injected by [junior-silva-legal-context.ts](.pi/extensions/junior-silva-legal-context.ts). It is dynamic because the Colombo time is inserted fresh for every run.
+The Junior Silva application-level master prompt is the instruction blocks injected by [junior-silva-legal-context.ts](agents/junior-silva/extensions/junior-silva-legal-context.ts). It is dynamic because the Colombo time is inserted fresh for every run.
 
 Then, Pi creates its ordinary system prompt dynamically in [system-prompt.ts](packages/coding-agent/src/core/system-prompt.ts). It includes:
 
@@ -48,7 +48,7 @@ Then, Pi creates its ordinary system prompt dynamically in [system-prompt.ts](pa
 
 #### Application prompt source of truth
 
-The current literal prompt blocks are defined in [junior-silva-legal-context.ts](.pi/extensions/junior-silva-legal-context.ts). Pi appends these to its generated system prompt on each run; the timestamp and workspace root are inserted at runtime. They cover the review checkpoint, research and catalogue rules, multiple review targets, document-specific review categories, legal scope, artifact completion, previews and final-answer skill. Read the source for the exact current wording rather than relying on a stale pasted snapshot. [junior-silva-scope-guard.ts](.pi/extensions/junior-silva-scope-guard.ts) adds request and tool checks; these are guardrails, not a complete sandbox.
+The current literal prompt blocks are defined in [junior-silva-legal-context.ts](agents/junior-silva/extensions/junior-silva-legal-context.ts). Pi appends these to its generated system prompt on each run; the timestamp and workspace root are inserted at runtime. They cover the review checkpoint, research and catalogue rules, multiple review targets, document-specific review categories, legal scope, artifact completion, previews and final-answer skill. Read the source for the exact current wording rather than relying on a stale pasted snapshot. [junior-silva-scope-guard.ts](agents/junior-silva/extensions/junior-silva-scope-guard.ts) adds request and tool checks; these are guardrails, not a complete sandbox.
 
 ### II) Skills
 
@@ -56,34 +56,34 @@ Skills are separate instruction files. Pi sees their names, descriptions, and lo
 
 | Skill | Purpose |
 |---|---|
-| [sri-lankan-legal-research](.agents/skills/sri-lankan-legal-research/SKILL.md) | Routes factual case catalogues, indexed-value discovery, and Act-amendment lists to direct indexed/Lex sources; reserves RAG for holdings, legal analysis, comparison, and synthesis. It prevents incomplete judge names from silently collapsing to one label. |
-| [sri-lankan-legal-review](.agents/skills/sri-lankan-legal-review/SKILL.md) | Evidence-first review, multi-document classification, user evidence checkpoint, source-grounded findings, colour classification, annotation validation. |
-| [sri-lankan-legal-drafting](.agents/skills/sri-lankan-legal-drafting/SKILL.md) | Native drafting, use of precedent structure without treating it as law, RAG validation, placeholders, before/after changes, final validation and publication. |
-| [sri-lankan-legal-final-answer](.agents/skills/sri-lankan-legal-final-answer/SKILL.md) | Consistent source-grounded final legal answers: direct conclusion, authority hierarchy, factual application, calibrated uncertainty, claim-level Markdown citations, and answer-type-specific structure. |
-| [sri-lankan-legal-translation](.agents/skills/sri-lankan-legal-translation/SKILL.md) | Document translation as a translator job: start once, tell the user, keep checking until it is done or failed, deliver the PDF and DOCX. A reply can wait about 45 minutes; only a job still running near that limit is handed back with its task ID. Never re-sent, never rebuilt with Bash. |
-| [legal-docx-build](.agents/skills/legal-docx-build/SKILL.md) | Court-ready legal DOCX from Markdown, with continuous numbering, nested paragraphs, TOC, page numbering, and portable build scripts. |
+| [sri-lankan-legal-research](agents/junior-silva/skills/sri-lankan-legal-research/SKILL.md) | Routes factual case catalogues, indexed-value discovery, and Act-amendment lists to direct indexed/Lex sources; reserves RAG for holdings, legal analysis, comparison, and synthesis. It prevents incomplete judge names from silently collapsing to one label. |
+| [sri-lankan-legal-review](agents/junior-silva/skills/sri-lankan-legal-review/SKILL.md) | Evidence-first review, multi-document classification, user evidence checkpoint, source-grounded findings, colour classification, annotation validation. |
+| [sri-lankan-legal-drafting](agents/junior-silva/skills/sri-lankan-legal-drafting/SKILL.md) | Native drafting, use of precedent structure without treating it as law, RAG validation, placeholders, before/after changes, final validation and publication. |
+| [sri-lankan-legal-final-answer](agents/junior-silva/skills/sri-lankan-legal-final-answer/SKILL.md) | Consistent source-grounded final legal answers: direct conclusion, authority hierarchy, factual application, calibrated uncertainty, claim-level Markdown citations, and answer-type-specific structure. |
+| [sri-lankan-legal-translation](agents/junior-silva/skills/sri-lankan-legal-translation/SKILL.md) | Document translation as a translator job: start once, tell the user, keep checking until it is done or failed, deliver the PDF and DOCX. A reply can wait about 45 minutes; only a job still running near that limit is handed back with its task ID. Never re-sent, never rebuilt with Bash. |
+| [legal-docx-build](agents/junior-silva/skills/legal-docx-build/SKILL.md) | Court-ready legal DOCX from Markdown, with continuous numbering, nested paragraphs, TOC, page numbering, and portable build scripts. |
 | [docx](.agents/skills/docx/SKILL.md) | Create/edit/analyse DOCX, tracked changes, comments, formatting, and extraction. |
 | [pdf](.agents/skills/pdf/SKILL.md) | PDF extraction, generation, splitting/merging, forms, and validation. |
 | [pptx](.agents/skills/pptx/SKILL.md) | Presentation creation/editing; HTML-to-PPTX workflow, thumbnails, visual QA, OOXML work. |
 | [xlsx](.agents/skills/xlsx/SKILL.md) | Spreadsheet creation, formulas, formatting, analysis, charts, and recalculation. |
-| [doc-coauthoring](.agents/skills/doc-coauthoring/SKILL.md) | Human-guided structured document co-authoring. Disabled for automatic model invocation. |
-| [writing-style](.agents/skills/writing-style/SKILL.md) | Shared prose/style rules for other document skills. Disabled for automatic model invocation. |
+| [doc-coauthoring](agents/junior-silva/skills/doc-coauthoring/SKILL.md) | Human-guided structured document co-authoring. Disabled for automatic model invocation. |
+| [writing-style](agents/junior-silva/skills/writing-style/SKILL.md) | Shared prose/style rules for other document skills. Disabled for automatic model invocation. |
 
 The legal-research, legal-review, legal-drafting, and legal-final-answer skills are the four Junior Silva-specific legal skills linked above. They are not automatically pasted in full; Pi reads the relevant skill when the task matches its description.
 
-The actual saved Pi sessions confirm that the `.agents/skills` catalog is injected into the model-visible `<available_skills>` list, alongside Pi’s own `.pi/skills`.
+The shared skills are in `.agents/skills`, and Junior Silva's own are in `agents/junior-silva/skills`. The Pi image puts both in `.agents/skills`. The actual saved Pi sessions confirm that this catalog is injected into the model-visible `<available_skills>` list, alongside Pi’s own `.pi/skills`.
 
 ### III) Extensions
 
 | Extension | Role |
 |---|---|
-| [junior-silva-legal-context.ts](.pi/extensions/junior-silva-legal-context.ts) | Legal scope, greeting/refusal interception, review/drafting rules, multi-document rules, Colombo runtime date, artifact delivery, and the mandatory final-answer skill handoff. |
-| [junior-silva-scope-guard.ts](.pi/extensions/junior-silva-scope-guard.ts) | Applies shared sensitive-request and tool-access guardrails. |
-| [junior-silva-local-trace.ts](.pi/extensions/junior-silva-local-trace.ts) | Captures native CLI model and tool activity using local structured traces. |
-| [legal-research-citation-delivery.ts](.pi/extensions/legal-research-citation-delivery.ts) | Preserves RAG’s Markdown links. Returns a direct RAG answer verbatim for pure research; in a Pi synthesis, linkifies only authorities actually cited and never appends an unrelated source list. |
-| [librechat-preview-delivery.ts](.pi/extensions/librechat-preview-delivery.ts) | Captures safe artifact markup/download URLs from tools, removes local paths/raw HTML, then appends safe download links and LibreChat canvas markup. |
+| [junior-silva-legal-context.ts](agents/junior-silva/extensions/junior-silva-legal-context.ts) | Legal scope, greeting/refusal interception, review/drafting rules, multi-document rules, Colombo runtime date, artifact delivery, and the mandatory final-answer skill handoff. |
+| [junior-silva-scope-guard.ts](agents/junior-silva/extensions/junior-silva-scope-guard.ts) | Applies shared sensitive-request and tool-access guardrails. |
+| [junior-silva-local-trace.ts](agents/junior-silva/extensions/junior-silva-local-trace.ts) | Captures native CLI model and tool activity using local structured traces. |
+| [legal-research-citation-delivery.ts](agents/junior-silva/extensions/legal-research-citation-delivery.ts) | Preserves RAG’s Markdown links. Returns a direct RAG answer verbatim for pure research; in a Pi synthesis, linkifies only authorities actually cited and never appends an unrelated source list. |
+| [librechat-preview-delivery.ts](agents/junior-silva/extensions/librechat-preview-delivery.ts) | Captures safe artifact markup/download URLs from tools, removes local paths/raw HTML, then appends safe download links and LibreChat canvas markup. |
 
-Launchers also load [junior-silva-scope-guard.ts](.pi/extensions/junior-silva-scope-guard.ts); the native CLI loads [junior-silva-local-trace.ts](.pi/extensions/junior-silva-local-trace.ts). Check each launcher for the exact list.
+Launchers also load [junior-silva-scope-guard.ts](agents/junior-silva/extensions/junior-silva-scope-guard.ts); the native CLI loads [junior-silva-local-trace.ts](agents/junior-silva/extensions/junior-silva-local-trace.ts). Check each launcher for the exact list.
 
 The greeting and sensitive-request interception are in that extension. The model assesses general legal relevance under the scope prompt; the following refusal is a possible response, not a guarantee of a fixed interceptor:
 
@@ -97,7 +97,7 @@ I can help only with Sri Lankan legal work, such as legal research, document rev
 
 ### IV) MCP tools: descriptions and contracts
 
-The following descriptions are a snapshot of the actual `mcpTools` export on 5 November 2026, including runtime description additions. The authoritative current descriptions and full schemas are in [bridge/mcp/server.mjs](bridge/mcp/server.mjs); [.pi/mcp.json](.pi/mcp.json) registers the server. The tool is listed with its required and optional top-level inputs; inspect its schema for types, constraints and nested properties.
+The following descriptions are a snapshot of the actual `mcpTools` export on 5 November 2026, including runtime description additions. The authoritative current descriptions and full schemas are in [agents/junior-silva/tools/index.mjs](agents/junior-silva/tools/index.mjs); [.pi/mcp.json](.pi/mcp.json) registers the server. The tool is listed with its required and optional top-level inputs; inspect its schema for types, constraints and nested properties.
 
 #### `review_prepare_document_set`
 
@@ -217,9 +217,9 @@ So, for example:
 
 - **Review annotations and layout:** [render_review_docx.py](bridge/review/render_review_docx.py) annotates original DOCX files or converts text-based PDFs using `pdf2docx`; conversion can fall back to extracted text with a notice. Three Pi-selected categories map to red/orange/yellow. The cover and appended findings use separate sections with margins; source layout and embedded graphics are retained where conversion permits. Finalisation validates anchors, issue keys, categories and annotation coverage. See [review-render.mjs](bridge/core/review-render.mjs) and its Windows/WSL wrapper.
 
-- **RAG citations:** [rag.mjs](bridge/services/rag.mjs) gets the synthesised RAG answer and extracts Markdown authority links into a delivery bundle. The citation extension can substitute a direct RAG answer when its conditions are satisfied or link cited authorities in a combined answer. It does not independently verify legal support.
+- **RAG citations:** [rag.mjs](agents/junior-silva/tools/rag.mjs) gets the synthesised RAG answer and extracts Markdown authority links into a delivery bundle. The citation extension can substitute a direct RAG answer when its conditions are satisfied or link cited authorities in a combined answer. It does not independently verify legal support.
 
-- **Legal-source details:** Cases/chunks/books come from Typesense; Acts and sections use Lex’s structured SQLite authority API. `facet_values` discovers bounded matching values for documented case facets before Pi selects a judge/court/report/etc. `case_catalog` then applies only documented structured filters and supports a verified explicit set of indexed judge labels where the request covers more than one label. `amendment_catalog` resolves an Act title, reads its complete structured Lex record, and returns every matching indexed amendment entry for the requested year. The implementation is in [typesense-legal-sources.mjs](bridge/core/typesense-legal-sources.mjs) and [lex-legislation-sources.mjs](bridge/core/lex-legislation-sources.mjs).
+- **Legal-source details:** Cases/chunks/books come from Typesense; Acts and sections use Lex’s structured SQLite authority API. `facet_values` discovers bounded matching values for documented case facets before Pi selects a judge/court/report/etc. `case_catalog` then applies only documented structured filters and supports a verified explicit set of indexed judge labels where the request covers more than one label. `amendment_catalog` resolves an Act title, reads its complete structured Lex record, and returns every matching indexed amendment entry for the requested year. The implementation is in [typesense-legal-sources.mjs](agents/junior-silva/tools/typesense-legal-sources.mjs) and [lex-legislation-sources.mjs](agents/junior-silva/tools/lex-legislation-sources.mjs).
 
 - **Public web research:** [web.mjs](bridge/services/web.mjs) uses Serper. It does not itself scrape/rerank through Firecrawl/Jina in the current V2 path.
 

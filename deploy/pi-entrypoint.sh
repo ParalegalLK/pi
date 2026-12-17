@@ -14,7 +14,7 @@ set -euo pipefail
 SETTINGS=/run/pi-agent
 SEED=/app/deploy/pi-agent-seed
 PI_CLI=/app/packages/coding-agent/dist/bundle/cli.js
-EXTENSIONS=/app/.pi/extensions
+EXTENSIONS=/app/agents/junior-silva/extensions
 
 refuse() {
 	echo "pi-entrypoint: $1. Pi was not started." >&2
@@ -72,7 +72,7 @@ export PI_CODING_AGENT_DIR="$SETTINGS"
 export PI_CODING_AGENT_SESSION_DIR="$JS_CHAT_ROOT/sessions"
 export JUNIOR_SILVA_WORKSPACE_ROOT="$request"
 
-# The 4 hosted extensions are named here, as the bridge names them today. The runner adds the
+# The 4 hosted extensions, in the order the agent's profile gives (agents/junior-silva/profile.mjs). The runner adds the
 # rest: --mode json --approve --session-id ... --provider ... --model ...
 exec node "$PI_CLI" \
 	--extension "$EXTENSIONS/junior-silva-legal-context.ts" \

@@ -1,8 +1,8 @@
-import { currentChat, readChatText } from "../core/chat-scope.mjs";
-import { env, requiredEnv } from "../core/environment.mjs";
-import { requestCompletion } from "../core/http.mjs";
-import { researchDelivery } from "../core/legal-research.mjs";
-import { temporalContext } from "../core/time.mjs";
+import { currentChat, readChatText } from "../../../bridge/core/chat-scope.mjs";
+import { env, requiredEnv } from "../../../bridge/core/environment.mjs";
+import { requestCompletion } from "../../../bridge/core/http.mjs";
+import { researchDelivery } from "../../../bridge/core/legal-research.mjs";
+import { temporalContext } from "../../../bridge/core/time.mjs";
 
 // Tells RAG, or the translator, who asked, so its usage record joins this request's: it stores the bridge's
 // request ID as its parent (server/usage-ledger.mjs). Native CLI runs have no metering, and send no IDs.

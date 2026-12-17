@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { legalSourceDefinitions, retrieveLegalSourceDetails } from "../core/typesense-legal-sources.mjs";
-import { lexLegislationFields, retrieveLexLegislationDetails } from "../core/lex-legislation-sources.mjs";
+import { legalSourceDefinitions, retrieveLegalSourceDetails } from "../tools/typesense-legal-sources.mjs";
+import { lexLegislationFields, retrieveLexLegislationDetails } from "../tools/lex-legislation-sources.mjs";
 
 test("direct legal source retrieval exposes a fixed, bounded source and field contract", () => {
 	assert.deepEqual(Object.keys(legalSourceDefinitions).sort(), ["book", "case_chunk", "case_decision", "legislation"]);

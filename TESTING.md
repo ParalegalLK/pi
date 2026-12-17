@@ -17,7 +17,7 @@ Run the focused tests for the feature changed in the current work first. Do not 
 
 ## Focused native review and drafting tests
 
-- [ ] `node --test bridge/test/native-review.test.mjs` passes.
+- [ ] `AGENT=junior-silva node --test bridge/test/native-review.test.mjs` passes.
 - [ ] A primary agreement plus a later-supplied annexure/employment agreement is read through `legal_read_document_set`; the ledger identifies both and the review uses the supporting facts before asking questions.
 - [ ] A proposed clause finding without a reliable source anchor is rejected and is absent from the review report.
 - [ ] A material risk with a reliable source anchor survives validation and retains its clause number, quotation, recommendation, and RAG authority link.

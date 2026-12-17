@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import juniorSilvaLegalContext from "../../.pi/extensions/junior-silva-legal-context.ts";
-import { mcpTools } from "../mcp/server.mjs";
+import juniorSilvaLegalContext from "../extensions/junior-silva-legal-context.ts";
+import { mcpTools } from "../../../bridge/mcp/server.mjs";
 
 // Builds the system prompt the way Pi does: every before_agent_start handler extends it in turn.
 function systemPrompt() {
@@ -25,7 +25,7 @@ test("the system prompt sends web pages to web_page_read, and never to a downloa
 });
 
 test("the research skill opens official PDFs with web_page_read instead of downloading them", async () => {
-	const skill = await readFile(new URL("../../.agents/skills/sri-lankan-legal-research/SKILL.md", import.meta.url), "utf8");
+	const skill = await readFile(new URL("../skills/sri-lankan-legal-research/SKILL.md", import.meta.url), "utf8");
 	assert.match(skill, /open the linked official primary PDF with `web_page_read` and read its `markdown_path`/);
 	assert.doesNotMatch(skill, /download the linked official primary PDF into the current workspace/);
 });

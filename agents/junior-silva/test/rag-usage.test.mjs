@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
-import { runInChat } from "../core/chat-scope.mjs";
-import { requestCompletion } from "../core/http.mjs";
-import { research } from "../services/rag.mjs";
+import { runInChat } from "../../../bridge/core/chat-scope.mjs";
+import { requestCompletion } from "../../../bridge/core/http.mjs";
+import { research } from "../tools/rag.mjs";
 
 // RAG Chat Server's usage note: the real token count of its whole research run, on its final chunk (C0).
 const RAG_USAGE = { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1200, prompt_tokens_details: { cached_tokens: 100 }, completion_tokens_details: { reasoning_tokens: 50 } };

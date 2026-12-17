@@ -5,13 +5,14 @@
 import { spawn } from "node:child_process";
 import http from "node:http";
 import { PassThrough } from "node:stream";
+import { agent } from "../core/environment.mjs";
 
 // In the local way, Stop asks Pi to end, then forces it after this.
 const STOP_GRACE_MS = 5_000;
 // In the container way, Stop asks the runner to end the run. If it hasn't ended by then, hang up,
 // which makes the runner kill the container anyway.
 const STOP_FALLBACK_MS = 15_000;
-export const BUSY_TEXT = "Junior Silva is busy with other requests right now. Please try again in a few minutes.";
+export const BUSY_TEXT = `${agent.name} is busy with other requests right now. Please try again in a few minutes.`;
 
 // The address Pi's container has on its slot. The runner gives it with --ip (runner/docker-args.mjs),
 // and the run token is tied to it, so the token only works from that slot's Pi.

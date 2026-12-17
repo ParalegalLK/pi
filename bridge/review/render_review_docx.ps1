@@ -4,7 +4,9 @@ param(
     [string] $Source,
     [string] $SourceText,
     [string] $Title = 'Sri Lankan Legal Review',
-    [string] $Perspective = ''
+    [string] $Perspective = '',
+    [Parameter(Mandatory = $true)] [string] $Author,
+    [Parameter(Mandatory = $true)] [string] $Initials
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,7 +18,7 @@ function To-WslPath([string] $value) {
     }
     throw "Cannot map this Windows path into WSL: $full"
 }
-$arguments = @((To-WslPath $scriptPath), '--findings', (To-WslPath $Findings), '--output', (To-WslPath $Output), '--title', $Title, '--perspective', $Perspective)
+$arguments = @((To-WslPath $scriptPath), '--findings', (To-WslPath $Findings), '--output', (To-WslPath $Output), '--title', $Title, '--perspective', $Perspective, '--author', $Author, '--initials', $Initials)
 if ($Source) { $arguments += @('--source', (To-WslPath $Source)) }
 if ($SourceText) { $arguments += @('--source-text', (To-WslPath $SourceText)) }
 & wsl.exe -d Ubuntu -- python3 @arguments

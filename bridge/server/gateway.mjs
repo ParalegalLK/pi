@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { runInChat } from "../core/chat-scope.mjs";
-import { env } from "../core/environment.mjs";
+import { agent, env } from "../core/environment.mjs";
 import { dispatchMcpRequest } from "../mcp/server.mjs";
 import { MODEL_PROVIDERS, providerError, proxyModelCall } from "./model-proxy.mjs";
 import { bearerToken, plainAddress, runForToken } from "./run-tokens.mjs";
@@ -99,14 +99,14 @@ export function startGateway({ port = GATEWAY_PORT, host = GATEWAY_HOST, dispatc
 			}
 		} catch (error) {
 			const status = Number(error?.status) || 500;
-			if (status === 500) console.error(`[junior-silva-v2] Tool gateway error: ${error?.stack || error}`);
+			if (status === 500) console.error(`[${agent.logName}] Tool gateway error: ${error?.stack || error}`);
 			if (!res.headersSent) reply(res, status, { error: status === 500 ? "The tool call failed" : error.message });
 		}
 	});
 	return new Promise((resolve, reject) => {
 		server.once("error", reject);
 		server.listen(port, host, () => {
-			console.log(`[junior-silva-v2] tool gateway ready on ${host}:${server.address().port}`);
+			console.log(`[${agent.logName}] tool gateway ready on ${host}:${server.address().port}`);
 			resolve(server);
 		});
 	});

@@ -1,5 +1,6 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { agent } from "../core/environment.mjs";
 
 // Pi calls the model through here with its run token. The proxy checks the call, swaps the token for the
 // real key, and streams the answer back, so Pi never needs the key. Each run may call only the provider
@@ -191,7 +192,7 @@ export async function proxyModelCall(req, res, { provider = "anthropic", chatHas
 	if (status === 400) return providerError(provider, res, 400, "invalid_request_error", "A model call must be valid JSON");
 	const problem = call.problem(body, req, { model, pathModel });
 	if (problem) {
-		console.warn(`[junior-silva-v2] Refused a model call for chat ${chatHash}: ${problem}`);
+		console.warn(`[${agent.logName}] Refused a model call for chat ${chatHash}: ${problem}`);
 		return providerError(provider, res, 400, "invalid_request_error", "This model call isn't allowed");
 	}
 	if (!apiKey) return providerError(provider, res, 503, "api_error", "The model service isn't set up");
@@ -205,7 +206,7 @@ export async function proxyModelCall(req, res, { provider = "anthropic", chatHas
 		answer = await fetch(call.url(upstream.replace(/\/+$/, ""), model), { method: "POST", headers: call.headers(req.headers, apiKey), body: JSON.stringify(body), signal: cancel.signal });
 	} catch (error) {
 		if (cancel.signal.aborted) return;
-		console.error(`[junior-silva-v2] The model service could not be reached for chat ${chatHash}: ${error?.cause?.code || error?.name || "unknown error"}`);
+		console.error(`[${agent.logName}] The model service could not be reached for chat ${chatHash}: ${error?.cause?.code || error?.name || "unknown error"}`);
 		return providerError(provider, res, 502, "api_error", "The model service could not be reached");
 	}
 	const headers = {};

@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { findSensitiveUserRequest, toolSafetyReason } from "../../bridge/core/legal-scope.mjs";
+import { findSensitiveUserRequest, toolSafetyReason } from "../../../bridge/core/legal-scope.mjs";
 
 const GREETING = "Hello! I’m Junior Silva from paralegal.lk—how can I help you with your Sri Lankan legal work today?";
 

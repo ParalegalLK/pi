@@ -6,7 +6,7 @@ import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
 import { currentChat } from "../core/chat-scope.mjs";
 import { saveText } from "../core/document-text.mjs";
-import { booleanEnv, env } from "../core/environment.mjs";
+import { agent, booleanEnv, env } from "../core/environment.mjs";
 import { fetchPublicPage, PageProblem, parseLink } from "../core/web-fetch.mjs";
 import { readDocument } from "./document-parser.mjs";
 
@@ -251,7 +251,7 @@ export async function readWebPage(args, { onProgress = () => {}, fetchPage = fet
 	if (opened >= limits.maxPerRun) return problem("limit_reached", url, `This answer has already opened ${limits.maxPerRun} web pages, the limit for one answer.`);
 	pagesThisRun.set(chat, opened + 1);
 	const started = Date.now();
-	const log = (outcome, detail = "") => console.log(`[junior-silva-v2] web_page_read: ${outcome}, ${link.hostname}${detail}, ${Date.now() - started} ms`);
+	const log = (outcome, detail = "") => console.log(`[${agent.logName}] web_page_read: ${outcome}, ${link.hostname}${detail}, ${Date.now() - started} ms`);
 	const folder = path.join(chat.folders.artifacts, "web");
 	const name = `${link.hostname.replace(/^www\./, "").replace(/[^a-z0-9.-]/gi, "-").slice(0, 60)}-${createHash("sha256").update(url).digest("hex").slice(0, 16)}`;
 	const saved = await savedCopy(folder, name, url, onProgress);

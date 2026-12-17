@@ -1,4 +1,4 @@
-import { booleanEnv, env, requiredEnv } from "./environment.mjs";
+import { booleanEnv, env, requiredEnv } from "../../../bridge/core/environment.mjs";
 import { lexLegislationCapabilities, retrieveLexLegislationDetails } from "./lex-legislation-sources.mjs";
 
 const MAX_RESULTS = 8;

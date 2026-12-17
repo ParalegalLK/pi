@@ -14,7 +14,7 @@ import {
 	renderReviewReport,
 	validateReviewFindings,
 } from "../core/native-review.mjs";
-import { validateDraft } from "../core/precedents.mjs";
+import { validateDraft } from "../core/draft-check.mjs";
 
 // These tests call tools directly on temporary files, like the native CLI does.
 process.env.JS_NATIVE_DEV = "1";

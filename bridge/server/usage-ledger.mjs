@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage records for token metering: one record per Junior Silva request, with what its Pi runs used per
+// Usage records for token metering: one record per request to the agent, with what its Pi runs used per
 // model. RAG Chat Server writes its own record for each research call, with this record's request_id as its
 // parent_request_id, so a request's whole usage is the two together. A record holds IDs and numbers, never
 // any chat text. The fields are RAG Chat Server's (scripts/usage_store.py).
@@ -14,7 +14,7 @@ import { appendFile, mkdir, readdir, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { MongoClient } from "mongodb";
-import { dataRoot, env } from "../core/environment.mjs";
+import { agent, dataRoot, env } from "../core/environment.mjs";
 import { modelUsageList, roundUsd } from "./usage.mjs";
 
 const SCHEMA_VERSION = 1;
@@ -53,14 +53,14 @@ export async function closeUsageStore() {
 	await open?.close();
 }
 
-// One record for a Junior Silva request. metering is the request's own (server/openai.mjs), and models is
+// One record for a request. metering is the request's own (server/openai.mjs), and models is
 // modelUsageList()'s. Only a failure's kind is kept: its message can hold paths or Pi's output.
 export function buildPiUsageEvent(metering, models, status, error) {
 	const event = {
 		schema: SCHEMA_VERSION,
 		event_id: randomUUID().replaceAll("-", ""),
 		time: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-		product: "junior-silva",
+		product: agent.usageProduct,
 		service: "pi",
 		caller: "librechat",
 		user_id: metering.userId,
@@ -101,7 +101,7 @@ export async function saveUsageEvent(event, { collection, spoolDir = usageSpoolD
 		}
 	} catch (error) {
 		// Only the error's type: a driver's message can hold the database's address.
-		console.warn(`[junior-silva-v2] Usage store: MongoDB write failed (${error?.name || "Error"}), using the spool file`);
+		console.warn(`[${agent.logName}] Usage store: MongoDB write failed (${error?.name || "Error"}), using the spool file`);
 	}
 	await mkdir(spoolDir, { recursive: true, mode: 0o700 });
 	await appendFile(path.join(spoolDir, `usage-${event.time.slice(0, 7)}.jsonl`), `${JSON.stringify(event)}\n`, { encoding: "utf8", mode: 0o600 });
@@ -120,12 +120,12 @@ export function recordPiUsage(metering, status, error, options) {
 		if (!models.length) return Promise.resolve();
 		event = buildPiUsageEvent(metering, models, status, error);
 	} catch (caught) {
-		console.error(`[junior-silva-v2] Request ${metering.requestId}: usage event not built (${caught?.name || "Error"})`);
+		console.error(`[${agent.logName}] Request ${metering.requestId}: usage event not built (${caught?.name || "Error"})`);
 		return Promise.resolve();
 	}
 	return saveUsageEvent(event, options).then(
-		(where) => console.log(`[junior-silva-v2] Request ${event.request_id}: usage event ${event.event_id.slice(0, 8)} -> ${where} (calls=${event.totals.calls})`),
-		(caught) => console.error(`[junior-silva-v2] Request ${event.request_id}: usage event not saved (${caught?.name || "Error"})`),
+		(where) => console.log(`[${agent.logName}] Request ${event.request_id}: usage event ${event.event_id.slice(0, 8)} -> ${where} (calls=${event.totals.calls})`),
+		(caught) => console.error(`[${agent.logName}] Request ${event.request_id}: usage event not saved (${caught?.name || "Error"})`),
 	);
 }
 

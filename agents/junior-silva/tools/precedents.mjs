@@ -1,7 +1,6 @@
 import path from "node:path";
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
-import { readChatText } from "./chat-scope.mjs";
-import { env } from "./environment.mjs";
+import { env } from "../../../bridge/core/environment.mjs";
 
 const MAX_EXCERPT_CHARS = 18_000;
 
@@ -77,25 +76,5 @@ export async function readPrecedent(args, { onProgress = () => {} } = {}) {
 		excerpt: record.body.slice(0, MAX_EXCERPT_CHARS),
 		truncated: record.body.length > MAX_EXCERPT_CHARS,
 		instruction: "Use this private precedent only as a drafting-pattern reference. Do not copy source-specific parties, values, facts, foreign-law provisions, or personal data into the final work product.",
-	};
-}
-
-export async function validateDraft(args, { onProgress = () => {} } = {}) {
-	if (!args.file_path) throw new Error("file_path is required");
-	onProgress("Checking the native draft for unresolved placeholders and drafting hygiene…");
-	const text = await readChatText(args.file_path);
-	if (!text.trim()) throw new Error("The supplied draft file is empty. Write the completed draft to the configured workspace before validating or rendering it.");
-	const flags = [];
-	for (const marker of ["[FILL]", "[ASSUMED]", "[TODO]", "TBD", "TO BE CONFIRMED"]) {
-		const count = text.split(marker).length - 1;
-		if (count) flags.push({ type: "placeholder", marker, count });
-	}
-	const headings = [...text.matchAll(/^(#{1,6})\s+(.+)$/gm)].map((match) => ({ level: match[1].length, text: match[2].trim() }));
-	return {
-		file_path: path.resolve(args.file_path),
-		flags,
-		headings,
-		looks_like_markdown: /(^|\n)#{1,6}\s+/.test(text),
-		instruction: "Resolve or clearly disclose every remaining assumption and placeholder before final delivery. Validate legal propositions with RAG; a precedent excerpt is not legal authority.",
 	};
 }
