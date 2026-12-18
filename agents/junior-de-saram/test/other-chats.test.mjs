@@ -37,6 +37,7 @@ const attacks = (file) => [
 	["workbench_publish_artifact", { file_path: file }],
 	["prepare_document_preview", { file_path: file }],
 	["de_saram_validate_draft", { file_path: file }],
+	["document_read", { file_path: file }],
 	["review_prepare_document_set", { file_paths: [file] }],
 	["review_prepare_document_set", { file_paths: [path.join(b.folders.uploads, "own.txt"), file] }],
 	["review_prepare_document_set", { file_paths: [path.join(b.folders.uploads, "own.txt")], supporting_file_paths: [file] }],
@@ -72,6 +73,10 @@ test("the same calls work for user A, so the refusals above are about the chat",
 	assert.equal((await call("workbench_publish_artifact", { file_path: work })).result.isError, undefined);
 	const { result } = await call("review_prepare_document_set", { file_paths: [upload], user_context: "Protect the tenant." });
 	assert.equal(result.isError, undefined, result.content[0].text);
+	// document_read finds user A's file, and refuses it only for being text already.
+	const read = (await call("document_read", { file_path: upload })).result;
+	assert.equal(read.isError, true);
+	assert.match(read.content[0].text, /contract\.md is already text/);
 });
 
 test("a forged review file can't bring in another chat's document, and Pi can't hand in one of its own", async (t) => {

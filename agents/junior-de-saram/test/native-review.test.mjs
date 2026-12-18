@@ -174,7 +174,7 @@ test('clause inventory and multi-preview delivery', () => {
 });
 
 test('parser Markdown becomes anchorable plain text; tracked edits stay context only', async () => {
-  const { reviewTextFromMarkdown } = await import('../core/document-text.mjs');
+  const { reviewTextFromMarkdown } = await import('../../../bridge/core/document-text.mjs');
   const { text, context } = reviewTextFromMarkdown('[Page 1/2]\n\n## 4. Payment\n\nThe Buyer shall pay **within 30 days** \\(net\\).\n\n| Clause | Term |\n| --- | --- |\n| 4.2 | Interest accrues at [2%](https://x.example) monthly |\n\n# Edit History\n\nDeleted: The Buyer may pay at any time.\n\n# Comments\n\nNo comments were found.');
   assert.match(text, /^4\. Payment$/m);
   assert.match(text, /The Buyer shall pay within 30 days \(net\)\./);
@@ -183,7 +183,7 @@ test('parser Markdown becomes anchorable plain text; tracked edits stay context 
   assert.match(context, /may pay at any time/);
 });
 
-test('documents are read by the configured parser, once each, and a parser failure stops the review', async () => {
+test('documents are read by the configured parser, once per file for the reviews and document_read together, and a parser failure stops the review', async () => {
   const http = await import('node:http');
   const calls = [];
   let fail = false;
@@ -229,8 +229,23 @@ test('documents are read by the configured parser, once each, and a parser failu
     assert.equal(result.accepted.length, 1);
     assert.equal(result.rejected.length, 1, 'deleted tracked wording is not anchorable');
 
+    // The reading is saved per file (bridge/core/document-text.mjs parsedMarkdown), so a second review of the same
+    // file, and document_read before a review, make no new parser run (O5.3).
+    const posts = () => calls.filter((call) => call.method === 'POST').length;
+    await prepareReviewDocumentSet({ file_path: lease, user_context: 'Protect the Tenant. Immediate review.' });
+    assert.equal(posts(), 1, 'a second review of the same file reuses its reading');
+    const { readDocument } = await import('../../../bridge/services/document-parser.mjs');
+    const notice = await upload('notice.docx', Buffer.from('PK\x03\x04 a notice the fake parser never opens'));
+    const read = await readDocument({ file_path: notice });
+    assert.deepEqual([read.read_by, read.reused], ['document-parser', false]);
+    assert.match(await readFile(read.markdown_path, 'utf8'), /seven days notice/);
+    const reviewed = await prepareReviewDocumentSet({ review_file_paths: [notice], user_context: 'Immediate review.' });
+    assert.equal(reviewed.documents[0].extraction, 'document-parser');
+    assert.equal(posts(), 2, 'document_read and the review of the same file share one parser run');
+
     fail = true;
-    await assert.rejects(prepareReviewDocumentSet({ file_path: lease, user_context: 'Immediate review.' }), /could not extract complete text/);
+    const other = await upload('other.docx', Buffer.from('PK\x03\x04 a file the parser has not read yet'));
+    await assert.rejects(prepareReviewDocumentSet({ file_path: other, user_context: 'Immediate review.' }), /could not extract complete text/);
   } finally {
     delete process.env.DESARAM_PARSER_URL; delete process.env.DESARAM_PARSER_KEY;
     server.close();

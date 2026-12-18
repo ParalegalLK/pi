@@ -7,10 +7,12 @@ import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 
 // Set before the chat modules load: they read where the chats' folders are once.
-const dataRoot = await mkdtemp(path.join(os.tmpdir(), "junior-silva-document-read-"));
-process.env.JUNIOR_SILVA_DATA_ROOT = dataRoot;
-process.env.JUNIOR_SILVA_ARTIFACT_ROOT = path.join(dataRoot, "artifacts");
-delete process.env.JS_NATIVE_DEV;
+// Each agent reads these settings by its own name (names.mjs), so this test runs for every agent that has document_read.
+const { setting } = await import("./names.mjs");
+const dataRoot = await mkdtemp(path.join(os.tmpdir(), "document-read-"));
+process.env[setting("JUNIOR_SILVA_DATA_ROOT")] = dataRoot;
+process.env[setting("JUNIOR_SILVA_ARTIFACT_ROOT")] = path.join(dataRoot, "artifacts");
+delete process.env[setting("JS_NATIVE_DEV")];
 
 const { createChatFolders, runInChat } = await import("../core/chat-scope.mjs");
 const { simplePdf } = await import("./fixtures/simple-pdf.mjs");
@@ -84,9 +86,9 @@ after(async () => {
 
 beforeEach(() => {
 	uploads = 0;
-	process.env.JUNIOR_SILVA_PARSER_URL = `http://127.0.0.1:${server.address().port}/`;
-	process.env.JUNIOR_SILVA_PARSER_KEY = KEY;
-	process.env.JUNIOR_SILVA_PARSER_POLL_MS = "5";
+	process.env[setting("JUNIOR_SILVA_PARSER_URL")] = `http://127.0.0.1:${server.address().port}/`;
+	process.env[setting("JUNIOR_SILVA_PARSER_KEY")] = KEY;
+	process.env[setting("JUNIOR_SILVA_PARSER_POLL_MS")] = "5";
 });
 
 test("a document is read by the parser, saved whole, and Pi gets its path with a 1,800-character preview", async () => {
@@ -131,8 +133,8 @@ test("text files, unsupported types, files over 25 MB and another chat's files a
 });
 
 test("without the parser, PDF, DOCX and images are read locally and said so; other types need the parser", async () => {
-	delete process.env.JUNIOR_SILVA_PARSER_URL;
-	delete process.env.JUNIOR_SILVA_PARSER_KEY;
+	delete process.env[setting("JUNIOR_SILVA_PARSER_URL")];
+	delete process.env[setting("JUNIOR_SILVA_PARSER_KEY")];
 	const result = await runInChat(chatA, () => readDocument({ file_path: localPdf }));
 	assert.equal(result.read_by, "local");
 	assert.match(result.markdown_path, /\.local\.md$/);

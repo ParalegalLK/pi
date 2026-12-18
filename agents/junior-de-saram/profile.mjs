@@ -50,6 +50,13 @@ export default {
 	},
 	cliExtensions: [],
 	// His .env has names of its own, such as DS_SLOTS and JUNIOR_DE_SARAM_API_KEY.
-	settingNames: {},
+	// The shared document parser client (bridge/core/document-text.mjs) reads his parser by the names his .env has always
+	// used, so his live settings stay as they are (O5.3).
+	settingNames: {
+		JUNIOR_SILVA_PARSER_URL: "DESARAM_PARSER_URL",
+		JUNIOR_SILVA_PARSER_KEY: "DESARAM_PARSER_KEY",
+		JUNIOR_SILVA_PARSER_TIMEOUT_MS: "DESARAM_PARSER_TIMEOUT_MS",
+		JUNIOR_SILVA_PARSER_POLL_MS: "DESARAM_PARSER_POLL_MS",
+	},
 	settingPrefixes: { JUNIOR_SILVA_: "JUNIOR_DE_SARAM_", JS_: "DS_" },
 };

@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { after, before, beforeEach, test } from "node:test";
 import { parserMarkdown, parserSettings, reviewTextFromMarkdown } from "../core/document-text.mjs";
+// Each agent reads the parser settings by its own name, and names itself in the parser's refusal (names.mjs).
+import { profile, setting } from "./names.mjs";
 
 // A fake document parser with the /v1/uploads job API. The uploaded file's bytes choose what it does.
 const KEY = "test-parser-key";
@@ -135,7 +137,7 @@ test("a busy parser (429) gets a clear message; there's no job to delete", async
 });
 
 test("a wrong key is refused (401)", async () => {
-	await assert.rejects(parserMarkdown("scan.pdf", Buffer.from("ready"), { ...settings, key: "wrong-key" }), /the parser refused Junior Silva's key \(HTTP 401\)/);
+	await assert.rejects(parserMarkdown("scan.pdf", Buffer.from("ready"), { ...settings, key: "wrong-key" }), new RegExp(`the parser refused ${profile.name}'s key \\(HTTP 401\\)`));
 	assert.equal(seen.uploads.length, 0);
 });
 
@@ -145,22 +147,22 @@ test("a job ID that isn't 32 hex characters is never used in a URL", async () =>
 });
 
 test("settings: off when not set, defaults when set, and a URL with credentials is refused", () => {
-	const saved = { url: process.env.JUNIOR_SILVA_PARSER_URL, key: process.env.JUNIOR_SILVA_PARSER_KEY };
+	const saved = { url: process.env[setting("JUNIOR_SILVA_PARSER_URL")], key: process.env[setting("JUNIOR_SILVA_PARSER_KEY")] };
 	try {
-		delete process.env.JUNIOR_SILVA_PARSER_URL;
-		delete process.env.JUNIOR_SILVA_PARSER_KEY;
+		delete process.env[setting("JUNIOR_SILVA_PARSER_URL")];
+		delete process.env[setting("JUNIOR_SILVA_PARSER_KEY")];
 		assert.equal(parserSettings(), undefined);
-		process.env.JUNIOR_SILVA_PARSER_URL = "http://document-parser:8008";
+		process.env[setting("JUNIOR_SILVA_PARSER_URL")] = "http://document-parser:8008";
 		assert.equal(parserSettings(), undefined, "the key is needed too");
-		process.env.JUNIOR_SILVA_PARSER_KEY = KEY;
+		process.env[setting("JUNIOR_SILVA_PARSER_KEY")] = KEY;
 		const configured = parserSettings();
 		assert.equal(configured.base.href, "http://document-parser:8008/");
 		assert.equal(configured.timeoutMs, 1_200_000);
 		assert.equal(configured.pollMs, 2_000);
-		process.env.JUNIOR_SILVA_PARSER_URL = "http://user:pass@document-parser:8008/";
+		process.env[setting("JUNIOR_SILVA_PARSER_URL")] = "http://user:pass@document-parser:8008/";
 		assert.throws(() => parserSettings(), /plain HTTP\(S\) URL/);
 	} finally {
-		for (const [name, value] of [["JUNIOR_SILVA_PARSER_URL", saved.url], ["JUNIOR_SILVA_PARSER_KEY", saved.key]]) {
+		for (const [name, value] of [[setting("JUNIOR_SILVA_PARSER_URL"), saved.url], [setting("JUNIOR_SILVA_PARSER_KEY"), saved.key]]) {
 			if (value === undefined) delete process.env[name];
 			else process.env[name] = value;
 		}
