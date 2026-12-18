@@ -252,7 +252,9 @@ test("wrong key, no user, no message, a body that is too large, and closed addre
 	assert.equal((await ask("x", { chat: "new" })).status, 400);
 	assert.equal((await ask("")).status, 400);
 	const small = await startServer({ JUNIOR_DE_SARAM_MAX_BODY_BYTES: "2000" });
-	assert.equal((await ask("x".repeat(5000), { to: small })).status, 413);
+	const tooLarge = await ask("x".repeat(5000), { to: small });
+	assert.equal(tooLarge.status, 413);
+	assert.match((await tooLarge.json()).error.message, /^\*\*This is too big for me\.\*\* I can read files up to 50 MB each/);
 	// The Drafter's links, which no longer exist (OD3), and anything else.
 	for (const address of ["/files/drafts/letter.docx", "/internal/mcp", "/v1/files"]) assert.equal((await fetch(`${server.url}${address}`, { headers: key })).status, 404, address);
 	assert.equal((await fetch(`${server.url}/health`)).status, 200);
@@ -265,11 +267,53 @@ test("a full server says so after the waiting time, and is free again afterwards
 	const held = new Promise((resolve) => queue.push((run) => { first = run; resolve(); }));
 	const waiting = ask("One", { chat: "server-chat-9", to: busy });
 	await held;
-	assert.equal((await ask("Two", { chat: "server-chat-10", to: busy })).status, 429);
+	const second = await ask("Two", { chat: "server-chat-10", to: busy });
+	assert.equal(second.status, 429);
+	assert.equal((await second.json()).error.message, "Junior De Saram is busy with other requests right now. Please try again in a few minutes.");
 	assert.equal((await usageRecordsOf("server-chat-10", 1)).length, 0, "a busy answer made no model call, so it has no record");
 	first.answer("Done.");
 	assert.equal((await waiting).status, 200);
 	assert.equal((await ask("Three", { chat: "server-chat-10", to: busy })).status, 200);
+});
+
+test("the time limit and a file that is too big each get their own clear text, also in a stream", async () => {
+	const short = await startServer({ DS_RUN_TIMEOUT_MS: "1000" });
+	// A run that never answers is stopped at the limit, as a real runner's Pi would be.
+	queue.push(() => {}, () => {});
+	const late = await ask("Slow", { chat: "server-chat-limit-1", to: short });
+	assert.equal(late.status, 500);
+	assert.match((await late.json()).error.message, /^\*\*I stopped, because this took longer than 1 second\*\*, the limit for one message\./);
+	const lateStream = await readStream(await ask("Slow", { chat: "server-chat-limit-2", to: short, stream: true }));
+	assert.match(lateStream.answer, /^\*\*I stopped, because this took longer than 1 second\*\*/);
+	assert.equal(lateStream.done, true);
+
+	const tight = await startServer({ JUNIOR_DE_SARAM_MAX_FILE_BYTES: String(1024 * 1024) });
+	const before = runs.length;
+	const file = { type: "file", file: { filename: "big.pdf", file_data: `data:application/pdf;base64,${Buffer.alloc(1536 * 1024).toString("base64")}` } };
+	const big = await readStream(await ask("", { chat: "server-chat-limit-3", to: tight, stream: true, body: { messages: [{ role: "user", content: [{ type: "text", text: "Read it." }, file] }] } }));
+	assert.equal(big.answer, "**This is too big for me.** I can read files up to 1 MB each, and about 45 MB of files in one message. Please send a smaller file, or fewer files at once.");
+	// A whole message over the limit: LibreChat shows an error status in a red box, so a stream gets a normal answer.
+	const narrow = await startServer({ JUNIOR_DE_SARAM_MAX_BODY_BYTES: String(4 * 1024 * 1024) });
+	const whole = await ask("x".repeat(5 * 1024 * 1024), { chat: "server-chat-limit-4", to: narrow, stream: true });
+	assert.equal(whole.status, 200);
+	assert.equal((await readStream(whole)).answer, "**This is too big for me.** I can read files up to 50 MB each, and about 3 MB of files in one message. Please send a smaller file, or fewer files at once.");
+	assert.equal(runs.length, before, "Pi was never started");
+});
+
+test("an unfinished answer gets Junior Silva's notes, and the AI service's own text stays in the log only", async () => {
+	const ending = (text, stopReason) => (run) => { run.say({ type: "message_end", message: { role: "assistant", content: text ? [{ type: "text", text }] : [], stopReason, errorMessage: "SECRET-UPSTREAM-TEXT" } }); run.end(); };
+	queue.push(ending("Half an answer", "length"));
+	assert.equal((await (await ask("x", { chat: "server-chat-notes-1" })).json()).choices[0].message.content, "Half an answer\n\n---\n\n**This answer was cut off** because it reached the length limit, so it's incomplete. You can ask me to continue.");
+	queue.push(ending("Partly", "error"));
+	const partly = (await (await ask("x", { chat: "server-chat-notes-2" })).json()).choices[0].message.content;
+	assert.match(partly, /^\*\*This answer isn't complete\.\*\*/);
+	assert.ok(partly.endsWith("---\n\nPartly"));
+	queue.push(ending("", "error"));
+	const nothing = await readStream(await ask("x", { chat: "server-chat-notes-3", stream: true }));
+	assert.match(nothing.answer, /^\*\*I couldn't finish this answer\.\*\*/);
+	assert.ok(![partly, nothing.answer].some((text) => text.includes("SECRET-UPSTREAM-TEXT")), "the service's text never reaches the chat");
+	assert.match(server.log, /Pi's run ended early: error/);
+	assert.doesNotMatch(server.log, /SECRET-UPSTREAM-TEXT/);
 });
 
 test("it never starts Pi next to its keys", async () => {

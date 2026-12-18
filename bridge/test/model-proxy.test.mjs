@@ -707,6 +707,36 @@ test("GPT: the size limit, the key and its parts removed from errors, a missing 
 	revokeRunToken(token);
 });
 
+test("a refused key or account is marked on the run's chat, and logged with only its status; other errors aren't", async (t) => {
+	const logged = [];
+	t.mock.method(console, "error", (line) => logged.push(String(line)));
+	const fake = await newFake();
+	const port = await openGateway(fake.url);
+	const cases = [
+		[CLAUDE_RUN, modelCall, { status: 401, error: { type: "authentication_error", message: "invalid x-api-key" } }, true],
+		[CLAUDE_RUN, modelCall, { status: 400, error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } }, true],
+		[GEMINI_RUN, geminiCall, { status: 400, error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }, true],
+		[GEMINI_RUN, geminiCall, { status: 403, error: { code: 403, message: "Permission denied", status: "PERMISSION_DENIED" } }, true],
+		[GPT_RUN, gptCall, { status: 429, error: { message: "You exceeded your current quota", type: "insufficient_quota", param: null, code: "insufficient_quota" } }, true],
+		// A busy service, its own failure, and a call it can't take are the user's to retry, not ours to fix.
+		[GPT_RUN, gptCall, { status: 429, error: { message: "Rate limit reached", type: "requests", param: null, code: "rate_limit_exceeded" } }, false],
+		[CLAUDE_RUN, modelCall, { status: 529, error: { type: "overloaded_error", message: "Overloaded" } }, false],
+		[CLAUDE_RUN, modelCall, { status: 400, error: { type: "invalid_request_error", message: "prompt is too long" } }, false],
+	];
+	for (const [runModel, call, answer, refused] of cases) {
+		// A chat of its own: earlier tests' refused keys marked the shared CHAT.
+		const chat = { userHash: CHAT.userHash, chatHash: CHAT.chatHash, folders: {} };
+		const token = createRunToken(chat, 60_000, "127.0.0.1", runModel);
+		fake.script([answer]);
+		assert.equal((await call(port, { token })).status, answer.status);
+		assert.equal(chat.aiAccessRefused, refused ? runModel.provider : undefined, `${runModel.provider} ${answer.status}`);
+		revokeRunToken(token);
+	}
+	const lines = logged.filter((line) => /refused our key or account/.test(line));
+	assert.equal(lines.length, 5);
+	assert.ok(lines.every((line) => /\(HTTP \d{3}\)$/.test(line) && !/credit|quota|x-api-key|API key/.test(line)), "only the status is logged");
+});
+
 test("no provider's call follows a redirect, so a key never goes to another address", async (t) => {
 	t.mock.method(console, "error", () => {});
 	const elsewhere = await newFake();

@@ -17,7 +17,9 @@ import { createThoughtsWriter } from "./model-thinking.mjs";
 import { MODEL_PROVIDERS } from "./model-proxy.mjs";
 import { createSlotPool, piAddress, startContainerPi, startLocalPi } from "./pi-executor.mjs";
 import { bearerToken, createRunToken, revokeRunToken } from "./run-tokens.mjs";
+import { readJsonBody } from "./request-body.mjs";
 import { requestModelUsage, sessionFileSizes } from "./session-usage.mjs";
+import { failureText, finishedAnswer, timeLimitText } from "./user-messages.mjs";
 import { recordPiUsage } from "./usage-ledger.mjs";
 import { addAssistantUsage, addModelUsage, createModelUsage, createUsageTotals, openAiUsage, requestsStreamUsage, sumOpenAiUsage } from "./usage.mjs";
 
@@ -65,17 +67,6 @@ function authorized(req) {
 	const left = Buffer.from(bearerToken(req));
 	const right = Buffer.from(API_KEY);
 	return left.length === right.length && timingSafeEqual(left, right);
-}
-
-async function requestBody(req) {
-	const chunks = [];
-	let size = 0;
-	for await (const chunk of req) {
-		size += chunk.length;
-		if (size > MAX_BODY) throw Object.assign(new Error("Request exceeds the configured upload limit"), { status: 413 });
-		chunks.push(chunk);
-	}
-	return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
 }
 
 function messageText(message = {}) {
@@ -140,7 +131,7 @@ async function fetchFile(candidate) {
 		const match = candidate.url.match(/^data:([^;,]+)?(?:;base64)?,(.*)$/s);
 		if (!match) throw new Error("Invalid uploaded data URL");
 		const bytes = candidate.url.includes(";base64,") ? Buffer.from(match[2], "base64") : Buffer.from(decodeURIComponent(match[2]));
-		if (bytes.length > MAX_FILE) throw new Error("Uploaded file exceeds the configured limit");
+		if (bytes.length > MAX_FILE) throw Object.assign(new Error("Uploaded file exceeds the configured limit"), { status: 413 });
 		return { bytes, filename: safeFilename(candidate.name, `uploaded-document${extensionForMime(match[1])}`) };
 	}
 	const parsed = new URL(candidate.url);
@@ -148,9 +139,9 @@ async function fetchFile(candidate) {
 	const response = await fetch(parsed, { redirect: "error", signal: AbortSignal.timeout(30_000) });
 	if (!response.ok) throw new Error(`Could not retrieve uploaded file (${response.status})`);
 	const declared = Number(response.headers.get("content-length") || 0);
-	if (declared > MAX_FILE) throw new Error("Uploaded file exceeds the configured limit");
+	if (declared > MAX_FILE) throw Object.assign(new Error("Uploaded file exceeds the configured limit"), { status: 413 });
 	const bytes = Buffer.from(await response.arrayBuffer());
-	if (bytes.length > MAX_FILE) throw new Error("Uploaded file exceeds the configured limit");
+	if (bytes.length > MAX_FILE) throw Object.assign(new Error("Uploaded file exceeds the configured limit"), { status: 413 });
 	return { bytes, filename: safeFilename(candidate.name || path.basename(parsed.pathname), `uploaded-document${extensionForMime(response.headers.get("content-type"))}`) };
 }
 
@@ -513,21 +504,6 @@ async function appendedSessionUsage(directory, sizesBefore) {
 	return changedFiles === 1 ? totals : undefined;
 }
 
-const NOT_COMPLETE_NOTE = "**This answer isn't complete.** The AI service stopped before it finished, so please don't rely on the text below. Send your message again to retry, and contact the administrator if this keeps happening.";
-const CUT_OFF_NOTE = "**This answer was cut off** because it reached the length limit, so it's incomplete. You can ask me to continue.";
-const NO_ANSWER_NOTE = "**I couldn't finish this answer.** The AI service stopped before it wrote anything. Send your message again to retry, and contact the administrator if this keeps happening.";
-
-// Pi exits as a success even when a model call fails, so only its last message says how the
-// run ended. Only "stop" means finished. No stop reason means an extension answered without
-// a model call. The notes are fixed text, because LibreChat shows error text word for word.
-function finishedAnswer(text, stopReason) {
-	const answer = text.trim();
-	if (stopReason === undefined || stopReason === "stop") return answer;
-	if (!answer) return NO_ANSWER_NOTE;
-	if (stopReason === "length") return `${answer}\n\n---\n\n${CUT_OFF_NOTE}`;
-	return `${NOT_COMPLETE_NOTE}\n\n---\n\n${answer}`;
-}
-
 function localPiArgs(sessionId, choice) {
 	// Hosted Pi uses administrator-owned legal MCP registration. Its normal built-in
 	// tools remain subject to the legal-scope extension and deployment sandbox.
@@ -668,7 +644,7 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, onThink
 				console.log(`[${agent.logName}] Stopping the run for chat ${chat.chatHash}, because its connection closed.`);
 				stopPi(new Error("The run was stopped"));
 			};
-			const timeout = setTimeout(() => stopPi(new Error("Pi request timed out")), timeoutMs);
+			const timeout = setTimeout(() => stopPi(Object.assign(new Error("Pi request timed out"), { userMessage: timeLimitText(timeoutMs) })), timeoutMs);
 			const cleanUp = () => {
 				clearTimeout(timeout);
 				clearInterval(thoughtLivenessTimer);
@@ -682,7 +658,8 @@ async function runPiOnce({ requestId, makePrompt, sessionId, onProgress, onThink
 				if (stopError) return reject(stopError);
 				if (ending.reason === "no-start") return resolve({ noStart: true });
 				if (ending.exitCode !== 0) return reject(new Error(`Pi exited with code ${ending.exitCode ?? "unknown"} (${ending.reason})${ending.detail ? `: ${ending.detail}` : ""}`));
-				const answer = finishedAnswer(finalText, stopReason);
+				// The gateway marks the chat when the AI service refused our key or account (model-proxy.mjs).
+				const answer = finishedAnswer(finalText, stopReason, chat.aiAccessRefused);
 				if (!answer) return reject(new Error("Pi returned no final answer"));
 				if (stopReason !== undefined && stopReason !== "stop") console.error(`[${agent.logName}] Pi's run for chat ${chat.chatHash} ended early: ${`${stopReason}: ${failure || "no details"}`.replace(/\s+/g, " ").slice(0, 320)}`);
 				void appendedSessionUsage(chat.folders.sessions, sessionSizesBefore).then((persistedUsage) => {
@@ -851,6 +828,8 @@ const server = createServer(async (req, res) => {
 	let trace;
 	// This request's IDs and what it used, for its usage record (usage-ledger.mjs). Set once the request is checked.
 	let metering;
+	// Whether the client asked for a stream, for a 413 that comes after its body was read (request-body.mjs).
+	let askedForStream = false;
 	// LibreChat's Stop button closes this connection, and nobody can receive an answer after that.
 	const stop = new AbortController();
 	res.once("close", () => {
@@ -869,7 +848,8 @@ const server = createServer(async (req, res) => {
 		// The models LibreChat's picker may offer, each with its own effort levels (P3.18).
 		if (req.method === "GET" && url.pathname === "/v1/pi/models") return json(res, 200, piModelsCatalog(modelChoices));
 		if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
-			const body = await requestBody(req);
+			const body = await readJsonBody(req, MAX_BODY);
+			askedForStream = body.stream !== false;
 			const scope = resolveChatScope(req.headers, body);
 			// The user's model and effort level, checked before anything starts.
 			const choice = modelChoice(req.headers, modelChoices);
@@ -948,7 +928,14 @@ const server = createServer(async (req, res) => {
 		if (error?.busy) console.warn(`[${agent.logName}] A message got the busy answer: no slot was free within ${SLOT_WAIT_MS} ms.`);
 		else console.error(`[${agent.logName}] ${error?.stack || error}`);
 		const status = Number(error?.status || 500);
-		const message = status < 500 ? error.message : `${agent.name} could not complete this request. Please retry or contact the administrator.`;
+		const message = failureText(error, { maxFileBytes: MAX_FILE, maxBodyBytes: MAX_BODY });
+		// LibreChat shows an error status in a red box. A message that was too big and asked for a stream gets
+		// its text as a normal answer instead, which the chat shows as text (request-body.mjs).
+		if (!res.headersSent && status === 413 && (error.streaming ?? askedForStream)) {
+			const streamId = `chatcmpl-${randomUUID()}`;
+			startStream(res, streamId);
+			return finishStream(res, streamId, message);
+		}
 		if (!res.headersSent) return json(res, status, { error: { message, type: agent.errorType } });
 		if (!res.writableEnded) { streamDelta(res, `chatcmpl-${randomUUID()}`, "content", message); res.end("data: [DONE]\n\n"); }
 	}
@@ -959,4 +946,4 @@ await startGateway();
 server.listen(PORT, HOST, () => console.log(`[${agent.logName}] listening on ${HOST}:${PORT}`));
 }
 
-export { agentEnvironment, conversationUploadPaths, fileCandidates, finishedAnswer, messageText, piPrompt, publishRecoveredArtifact, saveUploads, serveArtifact, splitTextEnvelope, textUploads };
+export { agentEnvironment, conversationUploadPaths, fileCandidates, messageText, piPrompt, publishRecoveredArtifact, saveUploads, serveArtifact, splitTextEnvelope, textUploads };

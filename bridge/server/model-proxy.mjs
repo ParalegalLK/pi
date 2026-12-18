@@ -198,9 +198,17 @@ const UPSTREAM_CALLS = {
 	},
 };
 
-// settings: { provider, chatHash, model, pathModel, apiKey, upstream }. pathModel is the model a Gemini call
-// names in its path.
-export async function proxyModelCall(req, res, { provider = "anthropic", chatHash, model, pathModel, apiKey, upstream }) {
+// Whether an AI service's error answer means our key or account doesn't work: a refused or unknown key, or an
+// account without credit or quota. A busy service (429 rate limit) or its own failure (5xx) isn't one.
+export function accessRefused(status, text) {
+	if (status === 401 || status === 403) return true;
+	if (status === 400) return /API_KEY_INVALID|API key not valid|credit balance is too low/i.test(text);
+	return status === 429 && /insufficient_quota/.test(text);
+}
+
+// settings: { provider, chatHash, model, pathModel, apiKey, upstream, onAccessRefused }. pathModel is the model a
+// Gemini call names in its path. onAccessRefused is called when the AI service refused our key or account.
+export async function proxyModelCall(req, res, { provider = "anthropic", chatHash, model, pathModel, apiKey, upstream, onAccessRefused }) {
 	const call = UPSTREAM_CALLS[provider];
 	if (!call) return providerError(provider, res, 404, "not_found_error", "Not found");
 	const { body, status } = await readModelCall(req);
@@ -234,6 +242,11 @@ export async function proxyModelCall(req, res, { provider = "anthropic", chatHas
 	}
 	if (!answer.ok) {
 		const text = (await answer.text().catch(() => "")).replaceAll(apiKey, "[removed]").replace(PART_OF_A_KEY, "[removed]");
+		if (accessRefused(answer.status, text)) {
+			// Only the status: the service's text can name the account. An expired key shows here at once (OR8).
+			console.error(`[${agent.logName}] The ${provider} AI service refused our key or account for chat ${chatHash} (HTTP ${answer.status})`);
+			onAccessRefused?.();
+		}
 		res.writeHead(answer.status, { ...headers, "Content-Length": Buffer.byteLength(text) });
 		return res.end(text);
 	}

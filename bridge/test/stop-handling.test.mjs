@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 process.env.JUNIOR_SILVA_API_KEY ||= "test-junior-silva-key";
-const { finishedAnswer } = await import("../server/openai.mjs");
+const { finishedAnswer } = await import("../server/user-messages.mjs");
 
 const serverPath = fileURLToPath(new URL("../server/openai.mjs", import.meta.url));
 const useFakePi = new URL("./fixtures/use-fake-pi.mjs", import.meta.url).href;
@@ -277,13 +277,21 @@ test("a Stop during the repair run publishes nothing and starts nothing more", a
 	assert.deepEqual((await readdir(artifacts)).filter((name) => name.startsWith("artifact-")), []);
 });
 
+test("a message that is too big gets the size text: as a normal answer when it asked for a stream", async () => {
+	const narrow = await startBridge({ JUNIOR_SILVA_MAX_BODY_BYTES: String(4 * 1024 * 1024) });
+	const text = "**This is too big for me.** I can read files up to 50 MB each, and about 3 MB of files in one message. Please send a smaller file, or fewer files at once.";
+	assert.deepEqual(await askStreaming(narrow, "stop-handling-too-big-1", "x".repeat(5 * 1024 * 1024)), { status: 200, answer: text });
+	const plain = await ask(narrow, "stop-handling-too-big-2", "x".repeat(5 * 1024 * 1024));
+	assert.deepEqual([plain.status, plain.error], [413, text]);
+});
+
 test("a timed-out run is really gone before the user gets the error", async () => {
 	const short = await startBridge({ JUNIOR_SILVA_PI_TIMEOUT_MS: "500" });
 	const run = scenario("STUCK");
 	const sentAt = Date.now();
 	const { status, error } = await ask(short, run.chatId, run.text);
 	assert.equal(status, 500);
-	assert.equal(error, GENERIC_ERROR);
+	assert.match(error, /^\*\*I stopped, because this took longer than 1 second\*\*, the limit for one message\./);
 	const [pi] = await piNotes(short, run.tag);
 	assert.equal(alive(pi.pid), false);
 	assert.ok(Date.now() - sentAt < GRACE + 5 * SECOND, "the timed-out Pi wasn't forced in time");

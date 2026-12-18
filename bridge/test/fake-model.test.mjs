@@ -180,11 +180,11 @@ test("with real Pi, an overloaded model is retried and the user gets a clean ans
 	assert.equal(fake.requests.length, 2);
 });
 
-test("with real Pi, a rejected key gives the fixed note after one request, with no retry", async () => {
+test("with real Pi, a rejected key says the AI service refused our access, after one request, with no retry", async () => {
 	fake.script([{ status: 401, error: { type: "authentication_error", message: "invalid x-api-key" } }]);
 	const reply = await ask(bridge, newChat(), "What is a plaint?");
 	assert.equal(reply.status, 200);
-	assert.match(reply.answer, /^\*\*I couldn't finish this answer\.\*\*/);
+	assert.match(reply.answer, /^\*\*I couldn't answer, because the AI service refused our access\.\*\* Anthropic \(Claude\) didn't accept our key or account\./);
 	assert.doesNotMatch(reply.answer, /x-api-key/);
 	assert.equal(fake.requests.length, 1);
 });
@@ -244,7 +244,7 @@ test("with real Pi, Stop while it waits for the model ends the run, and the chat
 	assert.equal(next.answer, "FAKE-NEXT-ANSWER");
 });
 
-test("with Gemini, real Pi holds no model key, its settings point at the proxy, and a rejected key gives the usual note", async () => {
+test("with Gemini, real Pi holds no model key, its settings point at the proxy, and a rejected key says so", async () => {
 	const own = await startFakeModel();
 	const gemini = await startBridgeWithFakeModel(own.url, { environment: GEMINI_SETTINGS });
 	try {
@@ -271,7 +271,7 @@ test("with Gemini, real Pi holds no model key, its settings point at the proxy, 
 		own.script([{ status: 400, error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }]);
 		const rejected = await ask(gemini, newChat(), "What is a plaint?");
 		assert.equal(rejected.status, 200);
-		assert.match(rejected.answer, /^\*\*I couldn't finish this answer\.\*\*/);
+		assert.match(rejected.answer, /^\*\*I couldn't answer, because the AI service refused our access\.\*\* Google \(Gemini\)/);
 		assert.doesNotMatch(rejected.answer, /API key/);
 	} finally {
 		await gemini.close();

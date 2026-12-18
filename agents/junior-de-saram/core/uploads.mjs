@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { resolveChatScope } from '../../../bridge/core/chat-scope.mjs';
 
-const maxFile = Number(process.env.JUNIOR_DE_SARAM_MAX_FILE_BYTES || 50 * 1024 * 1024);
+export const maxFile = Number(process.env.JUNIOR_DE_SARAM_MAX_FILE_BYTES || 50 * 1024 * 1024);
 
 function safeName(value, fallback = 'uploaded-document') {
   let name;
@@ -70,7 +70,7 @@ async function fetchFile(candidate, fetcher) {
     const match = candidate.url.match(/^data:([^;,]+)?(?:;base64)?,(.*)$/s);
     if (!match) throw Error('Invalid uploaded data URL');
     const bytes = candidate.url.includes(';base64,') ? Buffer.from(match[2], 'base64') : Buffer.from(decodeURIComponent(match[2]));
-    if (bytes.length > maxFile) throw Error('Uploaded file exceeds the configured limit');
+    if (bytes.length > maxFile) throw Object.assign(Error('Uploaded file exceeds the configured limit'), { status: 413 });
     return { bytes, filename: safeName(candidate.name, `uploaded-document${extensionForMime(match[1])}`) };
   }
   const url = new URL(candidate.url);
@@ -78,9 +78,9 @@ async function fetchFile(candidate, fetcher) {
   if (!origins.has(url.origin)) throw Error('Attachment origin is not allowlisted');
   const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw Error(`Could not retrieve uploaded file (${response.status})`);
-  if (Number(response.headers.get('content-length') || 0) > maxFile) throw Error('Uploaded file exceeds the configured limit');
+  if (Number(response.headers.get('content-length') || 0) > maxFile) throw Object.assign(Error('Uploaded file exceeds the configured limit'), { status: 413 });
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > maxFile) throw Error('Uploaded file exceeds the configured limit');
+  if (bytes.length > maxFile) throw Object.assign(Error('Uploaded file exceeds the configured limit'), { status: 413 });
   return { bytes, filename: safeName(candidate.name || path.basename(url.pathname), `uploaded-document${extensionForMime(response.headers.get('content-type') || '')}`) };
 }
 

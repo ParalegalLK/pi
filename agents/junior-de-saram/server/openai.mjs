@@ -10,7 +10,7 @@ import { startChatStream, streamChatDelta as delta, finishChatStream as finish }
 import { artifactDownload } from '../core/artifacts.mjs';
 import { publicCitationText, sourceCitationText } from '../core/source-citations.mjs';
 import { deliverPreviews, rememberPreview } from '../core/preview-delivery.mjs';
-import { conversationUploadPaths, fileCandidates, piPrompt, saveUploads, textUploads } from '../core/uploads.mjs';
+import { conversationUploadPaths, fileCandidates, maxFile, piPrompt, saveUploads, textUploads } from '../core/uploads.mjs';
 import { syncCatalog } from '../core/drafting-catalog.mjs';
 import { createChatFolders, requestIdentity, resolveChatScope, runInChat } from '../../../bridge/core/chat-scope.mjs';
 import { agent } from '../../../bridge/core/environment.mjs';
@@ -18,15 +18,18 @@ import { loadModelChoices, modelChoice, piModelsCatalog } from '../../../bridge/
 import { createSlotPool, piAddress, startContainerPi } from '../../../bridge/server/pi-executor.mjs';
 import { createRunToken, revokeRunToken } from '../../../bridge/server/run-tokens.mjs';
 import { arrivedOnPiNetwork, startGateway } from '../../../bridge/server/gateway.mjs';
+import { readJsonBody } from '../../../bridge/server/request-body.mjs';
 import { requestModelUsage, sessionFileSizes } from '../../../bridge/server/session-usage.mjs';
 import { recordPiUsage } from '../../../bridge/server/usage-ledger.mjs';
 import { addModelUsage, createModelUsage, openAiUsage } from '../../../bridge/server/usage.mjs';
+import { failureText, finishedAnswer, timeLimitText } from '../../../bridge/server/user-messages.mjs';
 
 const port = Number(process.env.JUNIOR_DE_SARAM_PORT || agent.port);
 const modelName = process.env.JUNIOR_DE_SARAM_MODEL_NAME || agent.chatModel;
 const serial = new Map();
 // How long the Thoughts box may stay without text before the invisible keep-alive character.
 const QUIET_MS = 15_000;
+const MAX_BODY = Number(process.env.JUNIOR_DE_SARAM_MAX_BODY_BYTES || 60 * 1024 * 1024);
 if ((process.env.DS_PI_EXECUTOR || 'container') !== 'container') throw Error('DS_PI_EXECUTOR must be container: Pi always runs in a container of its own');
 if (String(process.env.DS_IDENTITY_SECRET || '').length < 32 || String(process.env.JUNIOR_DE_SARAM_ARTIFACT_SECRET || '').length < 32) throw Error('Identity and artifact signing secrets must each be at least 32 characters');
 const choices = loadModelChoices();
@@ -60,13 +63,19 @@ async function run(chat, requestId, prompt, onThinkingDelta, trace, choice, sign
   try {
     signal.throwIfAborted();
     slot = await slotPool.take(signal);
-    runToken = createRunToken({ ...chat, requestWorkspace: workspace }, timeoutMs, piAddress(slot), { provider: choice.provider, id: choice.model });
+    // The run token holds this object, and the gateway marks it when the AI service refuses our key (model-proxy.mjs).
+    const runChat = { ...chat, requestWorkspace: workspace };
+    runToken = createRunToken(runChat, timeoutMs, piAddress(slot), { provider: choice.provider, id: choice.model });
     pi = startContainerPi({ runnerUrl, runnerSecret, run: { requestId, userHash: chat.userHash, chatHash: chat.chatHash, slot, runToken, provider: choice.provider, model: choice.model, thinking: choice.thinking }, prompt: piPrompt(prompt.instruction, prompt.files, workspace) });
     const abortRun = () => pi.stop();
     signal.addEventListener('abort', abortRun, { once: true });
-    const timer = setTimeout(abortRun, timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; abortRun(); }, timeoutMs);
     try {
-      return await collectRun(pi, onThinkingDelta, trace, chat.metering);
+      return await collectRun(pi, onThinkingDelta, trace, runChat);
+    } catch (error) {
+      if (timedOut) throw Object.assign(Error('Pi request timed out'), { userMessage: timeLimitText(timeoutMs) });
+      throw error;
     } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', abortRun);
@@ -77,10 +86,11 @@ async function run(chat, requestId, prompt, onThinkingDelta, trace, choice, sign
   }
 }
 
-// metering is the message's usage record (usage-ledger.mjs): each model call counts there as it comes.
-async function collectRun(pi, onThinkingDelta, trace, metering) {
+// chat is the run's chat: its metering is the message's usage record (usage-ledger.mjs), where each model call
+// counts as it comes, and aiAccessRefused names the provider that refused our key, if one did.
+async function collectRun(pi, onThinkingDelta, trace, chat) {
   const emittedThinkingDeltaAtIndex = new Set();
-  let answer = ''; const research = []; const previews = new Map(); let deliverablePrepared = false; let researchFailed = false; let sourceCall = 0; const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+  let answer = ''; const research = []; const previews = new Map(); let deliverablePrepared = false; let researchFailed = false; let sourceCall = 0; let stopReason; const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
   const lines = readline.createInterface({ input: pi.stdout });
   for await (const line of lines) {
     let event; try { event = JSON.parse(line); } catch { continue; }
@@ -105,16 +115,22 @@ async function collectRun(pi, onThinkingDelta, trace, metering) {
     if (event.type === 'message_end' && event.message?.role === 'assistant') {
       const message = event.message; const content = textOf(message.content);
       if (content.trim()) answer = content;
-      if (metering) addModelUsage(metering.live, message);
+      stopReason = message.stopReason;
+      if (chat.metering) addModelUsage(chat.metering.live, message);
       if (message.usage) { usage.prompt_tokens += Number(message.usage.input || 0); usage.completion_tokens += Number(message.usage.output || 0); usage.total_tokens += Number(message.usage.input || 0) + Number(message.usage.output || 0); }
     }
   }
   const ending = await pi.done;
-  if (ending.exitCode !== 0 || !answer.trim()) throw Error(`Pi did not complete this request (${ending.exitCode ?? ending.reason})`);
-  if (researchFailed && !research.length && !deliverablePrepared) answer = 'I could not reach the firm’s legal sources for this request, so I cannot give a sourced answer yet. Please retry once the research service is connected.';
+  if (ending.exitCode !== 0) throw Error(`Pi did not complete this request (${ending.exitCode ?? ending.reason})`);
+  // Pi exits as a success even when a model call fails, so its last message says how the run ended. Only "stop"
+  // means finished; any other ending gets its note from finishedAnswer(), as Junior Silva's answers do.
+  const finished = stopReason === undefined || stopReason === 'stop';
+  if (!finished) console.error(`[${agent.logName}] Pi's run ended early: ${stopReason}`);
+  else if (!answer.trim()) throw Error('Pi did not complete this request (no answer)');
+  if (finished && researchFailed && !research.length && !deliverablePrepared) answer = 'I could not reach the firm’s legal sources for this request, so I cannot give a sourced answer yet. Please retry once the research service is connected.';
   answer = restoreCitations(answer, research, { fallbackToResearch: !deliverablePrepared });
   answer = deliverPreviews(answer, previews);
-  return { answer, usage };
+  return { answer: finishedAnswer(answer, stopReason, chat.aiAccessRefused), usage };
 }
 function inConversation(key, task) { const previous = serial.get(key) || Promise.resolve(); const next = previous.catch(() => undefined).then(task); serial.set(key, next); next.finally(() => { if (serial.get(key) === next) serial.delete(key); }).catch(() => undefined); return next; }
 
@@ -130,10 +146,7 @@ const server = createServer(async (req, res) => {
   const stop = new AbortController();
   res.once('close', () => stop.abort());
   try {
-    const chunks = []; let bodySize = 0;
-    const maxBody = Number(process.env.JUNIOR_DE_SARAM_MAX_BODY_BYTES || 60 * 1024 * 1024);
-    for await (const part of req) { bodySize += part.length; if (bodySize > maxBody) { const error = Error('Request exceeds the configured upload limit'); error.status = 413; throw error; } chunks.push(part); }
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const body = await readJsonBody(req, MAX_BODY);
     const scope = resolveChatScope(req.headers, body);
     const choice = modelChoice(req.headers, choices);
     const uploads = textUploads(body.messages || []);
@@ -186,9 +199,13 @@ const server = createServer(async (req, res) => {
     // A failed or stopped message is recorded too, when its Pi made a model call.
     void recordPiUsage(metering, stop.signal.aborted ? 'stopped' : 'failed', error);
     await trace?.finish({ error: error.message }); console.error('[junior-de-saram]', error.message);
-    const message = 'Junior De Saram could not complete this request. Please retry or contact the administrator.';
+    // A fixed text for the user: the time limit, a file that is too big, a busy server, or the general sentence.
+    const message = failureText(error, { maxFileBytes: maxFile, maxBodyBytes: MAX_BODY });
+    // LibreChat shows an error status in a red box. A message that was too big and asked for a stream gets its
+    // text as a normal answer instead, which the chat shows as text (request-body.mjs).
+    if (!res.headersSent && Number(error.status) === 413 && error.streaming) { const streamId = `chatcmpl-${randomUUID()}`; startChatStream(res, streamId); finish(res, streamId, message); return; }
     if (res.headersSent) { if (!res.writableEnded) { delta(res, `chatcmpl-${randomUUID()}`, 'content', message); res.end('data: [DONE]\n\n'); } }
-    else json(res, error.status || 500, { error: { message: error.status === 413 ? error.message : message, type: 'server_error' } });
+    else json(res, error.status || 500, { error: { message, type: agent.errorType } });
   }
 });
 await startGateway();

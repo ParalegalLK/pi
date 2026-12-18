@@ -96,8 +96,9 @@ export function startGateway({ port = GATEWAY_PORT, host = GATEWAY_HOST, dispatc
 			if (running >= MAX_CALLS_AT_ONCE) return modelCall ? providerError(provider, res, 429, "rate_limit_error", "Too many calls at once") : reply(res, 429, { error: "Too many tool calls at once" });
 			callsRunning.set(token, running + 1);
 			try {
-				// The proxy checks the call against this run's own model.
-				if (modelCall) return await proxyModelCall(req, res, { chatHash: run.chat.chatHash, ...modelServices[provider], provider, model: run.model.id, pathModel: modelCall.pathModel });
+				// The proxy checks the call against this run's own model. A refused key or account is marked on the run's
+				// chat, the server's own object, so the user's message can say so (user-messages.mjs).
+				if (modelCall) return await proxyModelCall(req, res, { chatHash: run.chat.chatHash, ...modelServices[provider], provider, model: run.model.id, pathModel: modelCall.pathModel, onAccessRefused: () => { run.chat.aiAccessRefused = provider; } });
 				const message = await readCall(req);
 				const response = await runInChat(run.chat, () => dispatch(message));
 				return response ? reply(res, 200, response) : reply(res, 202, {});
