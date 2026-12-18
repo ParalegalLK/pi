@@ -91,6 +91,25 @@ test("a question: the thinking as it comes, then the answer and its tokens", asy
 	assert.equal(whole.choices[0].message.content, "The same, in one piece.");
 });
 
+test("after 15 s of quiet, the Thoughts box gets an invisible character, so LibreChat's page stays live", async () => {
+	// One run is quiet for 24 s, as in a long tool call. The other thinks every 4 s, so it needs no help.
+	const handler = async (run) => {
+		const quiet = run.body.prompt.includes("Quiet");
+		run.say(thinks("Thinking."));
+		for (let step = 0; step < 6; step += 1) {
+			await delay(4_000);
+			if (!quiet) run.say(thinks("."));
+		}
+		run.answer("Done.");
+	};
+	queue.push(handler, handler);
+	const [quiet, thinking] = await Promise.all(["Quiet please", "Think please"].map((text, n) => ask(text, { chat: `server-chat-quiet-${n}`, stream: true }).then(readStream)));
+	assert.ok(quiet.thoughts.includes("\u200b"), "the quiet run got the invisible character");
+	assert.equal(quiet.thoughts.replaceAll("\u200b", ""), "Thinking.");
+	assert.equal(thinking.thoughts, "Thinking.......");
+	assert.equal(quiet.answer, "Done.");
+});
+
 test("the model and effort the user picked reach Pi, and others are refused", async () => {
 	queue.push((run) => run.answer("ok"));
 	assert.equal((await ask("x", { headers: { "x-pi-model": "openai/gpt-6.1-sol", "x-pi-thinking": "max" } })).status, 200);

@@ -22,6 +22,8 @@ import { arrivedOnPiNetwork, startGateway } from '../../../bridge/server/gateway
 const port = Number(process.env.JUNIOR_DE_SARAM_PORT || agent.port);
 const modelName = process.env.JUNIOR_DE_SARAM_MODEL_NAME || agent.chatModel;
 const serial = new Map();
+// How long the Thoughts box may stay without text before the invisible keep-alive character.
+const QUIET_MS = 15_000;
 if ((process.env.DS_PI_EXECUTOR || 'container') !== 'container') throw Error('DS_PI_EXECUTOR must be container: Pi always runs in a container of its own');
 if (String(process.env.DS_IDENTITY_SECRET || '').length < 32 || String(process.env.JUNIOR_DE_SARAM_ARTIFACT_SECRET || '').length < 32) throw Error('Identity and artifact signing secrets must each be at least 32 characters');
 const choices = loadModelChoices();
@@ -134,8 +136,20 @@ const server = createServer(async (req, res) => {
     if (!uploads.instruction && !uploads.files.length && !candidates.length) return json(res, 400, { error: { message: 'A user message or document is required' } });
     const id = `chatcmpl-${randomUUID()}`;
     const streaming = body.stream === true;
-    if (streaming) { startChatStream(res, id); heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 15000); }
-    const onThinkingDelta = (text) => { if (streaming) delta(res, id, 'reasoning_content', text); };
+    let lastWriteAt = Date.now();
+    const onThinkingDelta = (text) => { if (!streaming || !text) return; delta(res, id, 'reasoning_content', text); lastWriteAt = Date.now(); };
+    if (streaming) {
+      startChatStream(res, id);
+      // Every 15 s, a comment keeps the connection to LibreChat open. LibreChat drops comments, so after 15 s
+      // with nothing written the Thoughts box also gets a zero-width space: invisible, but real text that
+      // reaches the browser and keeps its page live during a long tool call (as Junior Silva's, c5d1815a2).
+      let beats = 0;
+      heartbeat = setInterval(() => {
+        beats += 1;
+        if (beats % 3 === 0) res.write(': keep-alive\n\n');
+        if (Date.now() - lastWriteAt >= QUIET_MS) onThinkingDelta('\u200b');
+      }, 5000);
+    }
     const result = await inConversation(scope.chatHash, async () => {
       stop.signal.throwIfAborted();
       const chat = { ...scope, folders: await createChatFolders(scope) };
