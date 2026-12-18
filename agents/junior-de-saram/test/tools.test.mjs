@@ -11,7 +11,7 @@ const call = (name, args) => dispatchMcpRequest({ jsonrpc: "2.0", id: 1, method:
 test("the tools the AI sees, in their order. The code runner (OD4) and template copy (OD5) aren't among them", () => {
 	assert.deepEqual(tools.map((tool) => tool.name), [
 		"legal_source_retrieve_details", "workbench_publish_artifact", "firm_research", "de_saram_precedent_search", "de_saram_precedent_read", "de_saram_validate_draft",
-		"public_web_search", "deep_public_web_research", "review_prepare_document_set", "review_record_checkpoint_outcome", "review_finalize_document", "prepare_document_preview",
+		"public_web_search", "deep_public_web_research", "web_page_read", "review_prepare_document_set", "review_record_checkpoint_outcome", "review_finalize_document", "prepare_document_preview",
 	]);
 	assert.deepEqual([...handlers.keys()].sort(), tools.map((tool) => tool.name).sort());
 });

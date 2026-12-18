@@ -7,10 +7,12 @@ import { gzipSync } from "node:zlib";
 import { after, before, beforeEach, test } from "node:test";
 
 // Set before the chat modules load: they read where the chats' folders are once.
-const dataRoot = await mkdtemp(path.join(os.tmpdir(), "junior-silva-web-page-"));
-process.env.JUNIOR_SILVA_DATA_ROOT = dataRoot;
-process.env.JUNIOR_SILVA_ARTIFACT_ROOT = path.join(dataRoot, "artifacts");
-delete process.env.JS_NATIVE_DEV;
+// Each agent reads these settings by its own name (names.mjs), so this test runs for every agent that has web_page_read.
+const { setting } = await import("./names.mjs");
+const dataRoot = await mkdtemp(path.join(os.tmpdir(), "web-page-"));
+process.env[setting("JUNIOR_SILVA_DATA_ROOT")] = dataRoot;
+process.env[setting("JUNIOR_SILVA_ARTIFACT_ROOT")] = path.join(dataRoot, "artifacts");
+delete process.env[setting("JS_NATIVE_DEV")];
 
 const { createChatFolders, runInChat } = await import("../core/chat-scope.mjs");
 const { fetchPublicPage, isPublicAddress, LinkRefused, parseLink } = await import("../core/web-fetch.mjs");
@@ -114,8 +116,8 @@ beforeEach(() => {
 	delete process.env.WEB_PAGE_READ_MAX_BYTES;
 	delete process.env.WEB_PAGE_READ_MAX_PER_RUN;
 	// No document parser here: PDF links use the local reader.
-	delete process.env.JUNIOR_SILVA_PARSER_URL;
-	delete process.env.JUNIOR_SILVA_PARSER_KEY;
+	delete process.env[setting("JUNIOR_SILVA_PARSER_URL")];
+	delete process.env[setting("JUNIOR_SILVA_PARSER_KEY")];
 });
 
 test("only public internet addresses pass the address check", () => {

@@ -10,7 +10,8 @@ function safeQuery(value) {
 
 // The country Google searches from. Serper's own default is the US, which ranks US pages first; Sri Lanka
 // (lk) ranks Sri Lankan sources (Parliament, Gazettes, courts, local firms) higher. WEB_SEARCH_COUNTRY changes it.
-function searchCountry() {
+// Both agents' web searches use it.
+export function searchCountry() {
 	const country = env("WEB_SEARCH_COUNTRY", "lk").toLowerCase();
 	if (!/^[a-z]{2}$/.test(country)) throw new Error("WEB_SEARCH_COUNTRY must be a two-letter country code, such as lk.");
 	return country;

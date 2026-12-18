@@ -58,7 +58,16 @@ test("public web search returns Google's results, and says when it fails", async
 	assert.deepEqual(await publicWebSearch({ query: "lease gazette" }), { results: [{ title: "Gazette", link: "https://example.test/g", snippet: "Extract", date: "1 Dec 2026" }] });
 	assert.equal(call.url, "https://google.serper.dev/search");
 	assert.equal(call.headers["X-API-KEY"], "test-serper-key");
-	assert.deepEqual(JSON.parse(call.body), { q: "lease gazette", num: 10 });
+	// From Sri Lanka unless WEB_SEARCH_COUNTRY says otherwise, as Junior Silva's search (O5.2).
+	assert.deepEqual(JSON.parse(call.body), { q: "lease gazette", gl: "lk", num: 10 });
+	process.env.WEB_SEARCH_COUNTRY = "IN";
+	await publicWebSearch({ query: "lease gazette" });
+	assert.equal(JSON.parse(call.body).gl, "in");
+	process.env.WEB_SEARCH_COUNTRY = "lka";
+	const before = call;
+	await assert.rejects(publicWebSearch({ query: "x" }), /WEB_SEARCH_COUNTRY must be a two-letter country code/);
+	assert.equal(call, before, "a wrong country is refused before any search");
+	delete process.env.WEB_SEARCH_COUNTRY;
 	await publicWebSearch({ query: "x", max_results: 3 });
 	assert.equal(JSON.parse(call.body).num, 3);
 	answer = () => Response.json({});

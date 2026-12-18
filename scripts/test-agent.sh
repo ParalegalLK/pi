@@ -14,7 +14,7 @@ image=${2:-$agent-tests:local}
 [[ -n "${2:-}" ]] || docker build -q --build-arg "AGENT=$agent" -t "$image" . > /dev/null
 
 # The shared safety core: chat folders and files, the gateway, the model proxy, the runner and its containers.
-shared=(agent chat-file-guard chat-scope gateway legal-scope model-choice model-proxy other-agent pi-executor providers request-body runner runner-docker-args runner-slots sandbox-launcher usage usage-ledger user-messages)
+shared=(agent chat-file-guard chat-scope gateway legal-scope model-choice model-proxy other-agent pi-executor providers request-body runner runner-docker-args runner-slots sandbox-launcher usage usage-ledger user-messages web-page-read)
 
 files=()
 if [[ "$agent" == junior-silva ]]; then
