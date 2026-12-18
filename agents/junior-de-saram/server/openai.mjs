@@ -12,12 +12,15 @@ import { publicCitationText, sourceCitationText } from '../core/source-citations
 import { deliverPreviews, rememberPreview } from '../core/preview-delivery.mjs';
 import { conversationUploadPaths, fileCandidates, piPrompt, saveUploads, textUploads } from '../core/uploads.mjs';
 import { syncCatalog } from '../core/drafting-catalog.mjs';
-import { createChatFolders, resolveChatScope, runInChat } from '../../../bridge/core/chat-scope.mjs';
+import { createChatFolders, requestIdentity, resolveChatScope, runInChat } from '../../../bridge/core/chat-scope.mjs';
 import { agent } from '../../../bridge/core/environment.mjs';
 import { loadModelChoices, modelChoice, piModelsCatalog } from '../../../bridge/server/model-choice.mjs';
 import { createSlotPool, piAddress, startContainerPi } from '../../../bridge/server/pi-executor.mjs';
 import { createRunToken, revokeRunToken } from '../../../bridge/server/run-tokens.mjs';
 import { arrivedOnPiNetwork, startGateway } from '../../../bridge/server/gateway.mjs';
+import { requestModelUsage, sessionFileSizes } from '../../../bridge/server/session-usage.mjs';
+import { recordPiUsage } from '../../../bridge/server/usage-ledger.mjs';
+import { addModelUsage, createModelUsage, openAiUsage } from '../../../bridge/server/usage.mjs';
 
 const port = Number(process.env.JUNIOR_DE_SARAM_PORT || agent.port);
 const modelName = process.env.JUNIOR_DE_SARAM_MODEL_NAME || agent.chatModel;
@@ -63,7 +66,7 @@ async function run(chat, requestId, prompt, onThinkingDelta, trace, choice, sign
     signal.addEventListener('abort', abortRun, { once: true });
     const timer = setTimeout(abortRun, timeoutMs);
     try {
-      return await collectRun(pi, onThinkingDelta, trace);
+      return await collectRun(pi, onThinkingDelta, trace, chat.metering);
     } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', abortRun);
@@ -74,7 +77,8 @@ async function run(chat, requestId, prompt, onThinkingDelta, trace, choice, sign
   }
 }
 
-async function collectRun(pi, onThinkingDelta, trace) {
+// metering is the message's usage record (usage-ledger.mjs): each model call counts there as it comes.
+async function collectRun(pi, onThinkingDelta, trace, metering) {
   const emittedThinkingDeltaAtIndex = new Set();
   let answer = ''; const research = []; const previews = new Map(); let deliverablePrepared = false; let researchFailed = false; let sourceCall = 0; const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
   const lines = readline.createInterface({ input: pi.stdout });
@@ -101,6 +105,7 @@ async function collectRun(pi, onThinkingDelta, trace) {
     if (event.type === 'message_end' && event.message?.role === 'assistant') {
       const message = event.message; const content = textOf(message.content);
       if (content.trim()) answer = content;
+      if (metering) addModelUsage(metering.live, message);
       if (message.usage) { usage.prompt_tokens += Number(message.usage.input || 0); usage.completion_tokens += Number(message.usage.output || 0); usage.total_tokens += Number(message.usage.input || 0) + Number(message.usage.output || 0); }
     }
   }
@@ -121,7 +126,7 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/v1/models') return json(res, 200, { object: 'list', data: [{ id: modelName, object: 'model' }] });
   if (req.method === 'GET' && req.url === '/v1/pi/models') return json(res, 200, piModelsCatalog(choices));
   if (req.method !== 'POST' || req.url !== '/v1/chat/completions') return json(res, 404, { error: { message: 'Not found' } });
-  let trace; let heartbeat;
+  let trace; let heartbeat; let metering;
   const stop = new AbortController();
   res.once('close', () => stop.abort());
   try {
@@ -136,6 +141,8 @@ const server = createServer(async (req, res) => {
     if (!uploads.instruction && !uploads.files.length && !candidates.length) return json(res, 400, { error: { message: 'A user message or document is required' } });
     const id = `chatcmpl-${randomUUID()}`;
     const streaming = body.stream === true;
+    // The message's usage record, written once it has ended, whatever the ending (usage-ledger.mjs).
+    metering = { requestId: id, ...requestIdentity(req.headers), live: createModelUsage() };
     let lastWriteAt = Date.now();
     const onThinkingDelta = (text) => { if (!streaming || !text) return; delta(res, id, 'reasoning_content', text); lastWriteAt = Date.now(); };
     if (streaming) {
@@ -152,18 +159,33 @@ const server = createServer(async (req, res) => {
     }
     const result = await inConversation(scope.chatHash, async () => {
       stop.signal.throwIfAborted();
-      const chat = { ...scope, folders: await createChatFolders(scope) };
+      const chat = { ...scope, folders: await createChatFolders(scope), metering };
       return runInChat(chat, async () => {
         const files = await saveUploads(chat.folders.uploads, candidates, uploads.files);
         trace = createTrace({ id, key: scope.chatHash, userHash: scope.userHash, query: uploads.instruction, attachments: await conversationUploadPaths(chat.folders.uploads), model: choice.model, provider: choice.provider, thinking: choice.thinking });
-        return run(chat, id, { instruction: uploads.instruction, files }, onThinkingDelta, trace, choice, stop.signal);
+        // A chat's messages run one at a time, so what its session files gain now is this message's alone.
+        const sessionSizesBefore = await sessionFileSizes(chat.folders.sessions);
+        try {
+          return await run(chat, id, { instruction: uploads.instruction, files }, onThinkingDelta, trace, choice, stop.signal);
+        } finally {
+          // Pi's session lines hold every model call. Its live events stand in when they can't be read.
+          const fromSession = await requestModelUsage(chat.folders.sessions, sessionSizesBefore).catch(() => undefined);
+          metering.pi = fromSession?.models.size ? fromSession : metering.live;
+        }
       });
     });
-    await trace.finish({ answer: result.answer, usage: result.usage }); clearInterval(heartbeat);
-    if (streaming) finish(res, id, result.answer, body.stream_options?.include_usage ? result.usage : undefined);
-    else json(res, 200, { id, object: 'chat.completion', model: modelName, choices: [{ index: 0, message: { role: 'assistant', content: result.answer }, finish_reason: 'stop' }], usage: result.usage });
+    // LibreChat's meter gets the same count as the usage record, cached input included.
+    const usage = openAiUsage(metering.pi.totals) || result.usage;
+    await trace.finish({ answer: result.answer, usage }); clearInterval(heartbeat);
+    if (streaming) finish(res, id, result.answer, body.stream_options?.include_usage ? usage : undefined);
+    else json(res, 200, { id, object: 'chat.completion', model: modelName, choices: [{ index: 0, message: { role: 'assistant', content: result.answer }, finish_reason: 'stop' }], usage });
+    // After the answer, in the background.
+    void recordPiUsage(metering, 'success');
   } catch (error) {
-    clearInterval(heartbeat); await trace?.finish({ error: error.message }); console.error('[junior-de-saram]', error.message);
+    clearInterval(heartbeat);
+    // A failed or stopped message is recorded too, when its Pi made a model call.
+    void recordPiUsage(metering, stop.signal.aborted ? 'stopped' : 'failed', error);
+    await trace?.finish({ error: error.message }); console.error('[junior-de-saram]', error.message);
     const message = 'Junior De Saram could not complete this request. Please retry or contact the administrator.';
     if (res.headersSent) { if (!res.writableEnded) { delta(res, `chatcmpl-${randomUUID()}`, 'content', message); res.end('data: [DONE]\n\n'); } }
     else json(res, error.status || 500, { error: { message: error.status === 413 ? error.message : message, type: 'server_error' } });

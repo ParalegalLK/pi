@@ -62,6 +62,21 @@ const server = await startServer();
 function ask(text, { chat = "server-chat-1", user = "a".repeat(24), stream = false, headers = {}, body = {}, signal, to = server } = {}) {
 	return fetch(`${to.url}/v1/chat/completions`, { method: "POST", signal, headers: { authorization: `Bearer ${API_KEY}`, "content-type": "application/json", "x-librechat-user-id": user, "x-librechat-conversation-id": chat, ...headers }, body: JSON.stringify({ stream, messages: [{ role: "user", content: text }], ...body }) });
 }
+// The usage records in the spool, as the server writes them after each message (usage-ledger.mjs).
+async function usageRecords() {
+	const spool = path.join(root, "usage-spool");
+	const records = [];
+	for (const name of await readdir(spool).catch(() => [])) records.push(...(await readFile(path.join(spool, name), "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line)));
+	return records;
+}
+async function usageRecordsOf(chat, count) {
+	for (let tries = 0; tries < 40; tries += 1) {
+		const found = (await usageRecords()).filter((record) => record.conversation_id === chat);
+		if (found.length >= count) return found;
+		await delay(50);
+	}
+	return (await usageRecords()).filter((record) => record.conversation_id === chat);
+}
 async function readStream(response) {
 	const result = { answer: "", thoughts: "", done: false };
 	for (const line of (await response.text()).split("\n")) {
@@ -78,7 +93,7 @@ async function readStream(response) {
 test("a question: the thinking as it comes, then the answer and its tokens", async () => {
 	queue.push((run) => { run.say(thinks("First, ")); run.say(thinks("the Rent Act.")); run.answer("A lease is a contract."); });
 	const result = await readStream(await ask("What is a lease?", { stream: true, body: { stream_options: { include_usage: true } } }));
-	assert.deepEqual(result, { answer: "A lease is a contract.", thoughts: "First, the Rent Act.", done: true, usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } });
+	assert.deepEqual(result, { answer: "A lease is a contract.", thoughts: "First, the Rent Act.", done: true, usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, prompt_tokens_details: { cached_tokens: 0 }, completion_tokens_details: { reasoning_tokens: 0 } } });
 	const { body } = runs.at(-1);
 	assert.match(body.prompt, /User request:\nWhat is a lease\?$/);
 	assert.match(body.runToken, /^[a-f0-9]{64}$/);
@@ -108,6 +123,27 @@ test("after 15 s of quiet, the Thoughts box gets an invisible character, so Libr
 	assert.equal(quiet.thoughts.replaceAll("\u200b", ""), "Thinking.");
 	assert.equal(thinking.thoughts, "Thinking.......");
 	assert.equal(quiet.answer, "Done.");
+});
+
+test("each message leaves one usage record in the spool, a failed one too", async () => {
+	const call = (usage) => ({ type: "message_end", message: { role: "assistant", provider: "google", model: "gemini-3.8-flash", content: [{ type: "toolCall", id: "1", name: "x", arguments: {} }], usage } });
+	queue.push((run) => { run.say(call({ input: 100, output: 20, cacheRead: 50, reasoning: 7, cost: { total: 0.002 } })); run.say(call({ input: 30, output: 10, cost: { total: 0.001 } })); run.answer("Recorded."); });
+	const response = await (await ask("Count me", { chat: "server-chat-usage-1", headers: { "x-librechat-message-id": "message-0001" } })).json();
+	// LibreChat's meter: the two calls and the answer's own 10 and 5, cached input included.
+	assert.deepEqual(response.usage, { prompt_tokens: 190, completion_tokens: 35, total_tokens: 225, prompt_tokens_details: { cached_tokens: 50 }, completion_tokens_details: { reasoning_tokens: 7 } });
+	const [record] = await usageRecordsOf("server-chat-usage-1", 1);
+	assert.equal(record.request_id, response.id);
+	assert.deepEqual([record.product, record.service, record.caller, record.user_id, record.message_id, record.status], ["junior-de-saram", "pi", "librechat", "a".repeat(24), "message-0001", "success"]);
+	const gemini = record.models.find((model) => model.model === "gemini-3.8-flash");
+	assert.deepEqual([gemini.provider, gemini.calls, gemini.input, gemini.cached_input, gemini.output, gemini.thinking, gemini.cost_estimate_usd], ["google", 2, 130, 50, 30, 7, 0.003]);
+	assert.deepEqual(record.totals, { calls: 3, input: 140, cached_input: 50, cache_write: 0, output: 35, thinking: 7 });
+	assert.ok(!JSON.stringify(record).includes("Count me") && !JSON.stringify(record).includes("Recorded."), "no chat text");
+
+	queue.push((run) => { run.say(call({ input: 40, output: 4 })); run.end(1); });
+	assert.equal((await ask("Fail me", { chat: "server-chat-usage-2" })).status, 500);
+	const [failed] = await usageRecordsOf("server-chat-usage-2", 1);
+	assert.deepEqual([failed.status, failed.error_type, failed.totals.input], ["failed", "Error", 40]);
+	assert.equal((await usageRecordsOf("server-chat-usage-1", 2)).length, 1, "one record per message");
 });
 
 test("the model and effort the user picked reach Pi, and others are refused", async () => {
@@ -230,6 +266,7 @@ test("a full server says so after the waiting time, and is free again afterwards
 	const waiting = ask("One", { chat: "server-chat-9", to: busy });
 	await held;
 	assert.equal((await ask("Two", { chat: "server-chat-10", to: busy })).status, 429);
+	assert.equal((await usageRecordsOf("server-chat-10", 1)).length, 0, "a busy answer made no model call, so it has no record");
 	first.answer("Done.");
 	assert.equal((await waiting).status, 200);
 	assert.equal((await ask("Three", { chat: "server-chat-10", to: busy })).status, 200);

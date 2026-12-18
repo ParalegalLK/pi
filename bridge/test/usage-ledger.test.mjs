@@ -6,6 +6,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { buildPiUsageEvent, closeUsageStore, recordPiUsage, replaySpool, saveUsageEvent } from "../server/usage-ledger.mjs";
 import { addModelUsage, createModelUsage, modelUsageList } from "../server/usage.mjs";
+import { profile } from "./names.mjs";
 
 const USER = "6aeb1539c0d293be53e05d50";
 const CHAT = "3671c914-1d3b-5cf0-aecf-90f095522854";
@@ -83,7 +84,8 @@ test("a Pi record has RAG's record fields, the request's IDs and totals, and no 
 	const { event_id, time, ...rest } = event;
 	assert.deepEqual(rest, {
 		schema: 1,
-		product: "junior-silva",
+		// Each agent has its own product name (OD6).
+		product: profile.usageProduct,
 		service: "pi",
 		caller: "librechat",
 		user_id: USER,

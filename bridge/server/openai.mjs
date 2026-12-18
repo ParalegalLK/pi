@@ -17,6 +17,7 @@ import { createThoughtsWriter } from "./model-thinking.mjs";
 import { MODEL_PROVIDERS } from "./model-proxy.mjs";
 import { createSlotPool, piAddress, startContainerPi, startLocalPi } from "./pi-executor.mjs";
 import { bearerToken, createRunToken, revokeRunToken } from "./run-tokens.mjs";
+import { requestModelUsage, sessionFileSizes } from "./session-usage.mjs";
 import { recordPiUsage } from "./usage-ledger.mjs";
 import { addAssistantUsage, addModelUsage, createModelUsage, createUsageTotals, openAiUsage, requestsStreamUsage, sumOpenAiUsage } from "./usage.mjs";
 
@@ -486,21 +487,6 @@ async function audit(sessionId, event) {
 	await appendFile(path.join(auditRoot, `${sessionId}.jsonl`), `${line}\n`, "utf8");
 }
 
-async function sessionFileSizes(directory) {
-	const sizes = new Map();
-	try {
-		const entries = await readdir(directory, { withFileTypes: true });
-		for (const entry of entries) {
-			if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
-			const file = path.join(directory, entry.name);
-			sizes.set(file, (await stat(file)).size);
-		}
-	} catch (caught) {
-		if (caught?.code !== "ENOENT") throw caught;
-	}
-	return sizes;
-}
-
 async function appendedSessionUsage(directory, sizesBefore) {
 	const totals = createUsageTotals();
 	let changedFiles = 0;
@@ -525,35 +511,6 @@ async function appendedSessionUsage(directory, sizesBefore) {
 		if (caught?.code !== "ENOENT") throw caught;
 	}
 	return changedFiles === 1 ? totals : undefined;
-}
-
-// Pi's model calls for one whole request, per model: every assistant message its runs added to the chat's
-// session files, a retry's and a repair run's too. A chat's messages run one at a time, so the added lines
-// are this request's alone. Pi can write in this folder, so a link or a FIFO in it is never followed.
-async function requestModelUsage(directory, sizesBefore) {
-	const modelUsage = createModelUsage();
-	for (const entry of await readdir(directory, { withFileTypes: true })) {
-		if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
-		const file = path.join(directory, entry.name);
-		const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
-		if (!handle) continue;
-		try {
-			const offset = sizesBefore.get(file) || 0;
-			const info = await handle.stat();
-			if (!info.isFile() || info.size <= offset) continue;
-			const added = Buffer.alloc(info.size - offset);
-			const { bytesRead } = await handle.read(added, 0, added.length, offset);
-			for (const line of added.subarray(0, bytesRead).toString("utf8").split(/\r?\n/)) {
-				try {
-					const event = JSON.parse(line);
-					if (event.type === "message" && event.message?.role === "assistant") addModelUsage(modelUsage, event.message);
-				} catch { }
-			}
-		} finally {
-			await handle.close();
-		}
-	}
-	return modelUsage;
 }
 
 const NOT_COMPLETE_NOTE = "**This answer isn't complete.** The AI service stopped before it finished, so please don't rely on the text below. Send your message again to retry, and contact the administrator if this keeps happening.";
