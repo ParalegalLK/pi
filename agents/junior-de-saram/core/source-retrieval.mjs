@@ -20,7 +20,10 @@ async function request(suffix, parameters, fetcher) {
 async function schemaFor(collection, fetcher) {
   try { return await request(`collections/${collection}`, undefined, fetcher); }
   catch (error) {
-    if (!/HTTP 40[13]/.test(error.message)) throw error;
+    // A search-only key may not read the layout: the index itself refuses it with 401 or 403. Over HTTPS the firm's
+    // web server hides the page with 404 before the index sees the request (O5.8). Each means the saved layout is
+    // used; any other answer, such as a server that is down, is a real error.
+    if (!/HTTP 40[134]/.test(error.message)) throw error;
     const filename = { legal_documents: 'schema', legal_books: 'books_schema', acts: 'acts_schema', regulations: 'regulations_schema' }[collection];
     return { ...JSON.parse(await readFile(new URL(`../schemas/${filename}.json`, import.meta.url), 'utf8')), schema_origin: 'repository schema; live schema access unavailable' };
   }

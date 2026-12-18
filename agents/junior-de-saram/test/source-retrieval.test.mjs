@@ -32,3 +32,23 @@ test('full document reads return bounded passages with continuation', async () =
   const data = await retrieveSource({source:'act',operation:'read_document',record_id:'a',offset:4,max_field_characters:5},{fetcher});
   assert.equal(data.text,'45678'); assert.equal(data.next_offset,9); assert.equal(data.has_more,true);
 });
+
+test('a refused or hidden layout page (401, 403, or 404 over HTTPS) means the saved layout, and the search still runs; other errors stop', async () => {
+  process.env.DESARAM_TYPESENSE_URL = 'https://db.example'; process.env.DESARAM_TYPESENSE_SEARCH_KEY = 'test-only-key';
+  for (const status of [401, 403, 404]) {
+    let searched = false;
+    const fetcher = async (url) => {
+      // Over HTTPS the firm's web server answers the layout page itself, with an HTML 404 page (O5.8).
+      if (url.pathname.endsWith('/acts')) return new Response(status === 404 ? '<html><h1>404 Not Found</h1></html>' : '{"message":"Forbidden"}', { status });
+      searched = true;
+      return Response.json({ found: 1, hits: [{ document: { id: 'a-1', title: 'Act A', text: 'Operative text' } }] });
+    };
+    const layout = await retrieveSource({ source: 'act', operation: 'capabilities' }, { fetcher });
+    assert.match(layout.schema_origin, /repository schema/, String(status));
+    const found = await retrieveSource({ source: 'act', operation: 'find', query: 'companies', page_size: 1 }, { fetcher });
+    assert.equal(found.records.length, 1, String(status));
+    assert.ok(searched, `the search ran after a ${status}`);
+  }
+  const down = async (url) => new Response('down', { status: url.pathname.endsWith('/acts') ? 500 : 200 });
+  await assert.rejects(retrieveSource({ source: 'act', operation: 'find', query: 'x' }, { fetcher: down }), /Indexed source returned HTTP 500/);
+});
