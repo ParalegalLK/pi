@@ -52,3 +52,50 @@ test('a refused or hidden layout page (401, 403, or 404 over HTTPS) means the sa
   const down = async (url) => new Response('down', { status: url.pathname.endsWith('/acts') ? 500 : 200 });
   await assert.rejects(retrieveSource({ source: 'act', operation: 'find', query: 'x' }, { fetcher: down }), /Indexed source returned HTTP 500/);
 });
+
+test('a full document read sends the file server key only over HTTPS, in its header, and never shows it (O5.9)', async () => {
+  const key = 'test-file-server-key-0123456789';
+  process.env.DESARAM_TYPESENSE_URL = 'https://db.example'; process.env.DESARAM_TYPESENSE_SEARCH_KEY = 'test-only-key';
+  const asked = [];
+  let refuse = false;
+  const fetcher = async (url, options = {}) => {
+    const path = String(url);
+    if (path.includes('/doc/')) { asked.push({ url: path, headers: options.headers, redirect: options.redirect }); return new Response(refuse ? 'Forbidden' : '0123456789', { status: refuse ? 403 : 200 }); }
+    if (path.endsWith('/acts')) return Response.json({ fields: [{ name: 'text', type: 'string' }, { name: 'markdown_path', type: 'string' }] });
+    return Response.json({ hits: [{ document: { id: 'a', markdown_path: 'acts/a b.md' } }] });
+  };
+  const read = () => retrieveSource({ source: 'act', operation: 'read_document', record_id: 'a' }, { fetcher });
+  const settings = ['DESARAM_FILE_SERVER_URL', 'DESARAM_FILE_SERVER_KEY', 'DESARAM_FILE_SERVER_KEY_HEADER'];
+  const before = Object.fromEntries(settings.map((name) => [name, process.env[name]]));
+  try {
+    process.env.DESARAM_FILE_SERVER_URL = 'https://files.example/firm/';
+    delete process.env.DESARAM_FILE_SERVER_KEY; delete process.env.DESARAM_FILE_SERVER_KEY_HEADER;
+    assert.equal((await read()).text, '0123456789');
+    assert.deepEqual(asked.at(-1), { url: 'https://files.example/firm/doc/acts/a%20b.md', headers: {}, redirect: 'error' }, 'without a key, no header, as through a tunnel');
+
+    process.env.DESARAM_FILE_SERVER_KEY = key;
+    await read();
+    assert.deepEqual(asked.at(-1).headers, { Authorization: `Bearer ${key}` });
+    process.env.DESARAM_FILE_SERVER_KEY_HEADER = 'x-file-server-key';
+    await read();
+    assert.deepEqual(asked.at(-1).headers, { 'x-file-server-key': key }, 'the header the setting names, with the key alone');
+
+    refuse = true;
+    const refused = await read().then(() => assert.fail('not refused'), (error) => error);
+    assert.equal(refused.message, 'Document source returned HTTP 403');
+    refuse = false;
+
+    const sent = asked.length;
+    process.env.DESARAM_FILE_SERVER_KEY_HEADER = 'x-key: injected';
+    await assert.rejects(read(), /must be a plain header name/);
+    process.env.DESARAM_FILE_SERVER_KEY_HEADER = '';
+    process.env.DESARAM_FILE_SERVER_URL = 'http://files.example';
+    const plain = await read().then(() => assert.fail('not refused'), (error) => error);
+    assert.match(plain.message, /must be an https:\/\/ address when DESARAM_FILE_SERVER_KEY is set/);
+    assert.equal(asked.length, sent, 'nothing was sent: the key never travels unencrypted');
+    assert.ok(![refused.message, plain.message].some((message) => message.includes(key)), 'no error shows the key');
+  } finally {
+    for (const [name, value] of Object.entries(before)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  }
+});
+

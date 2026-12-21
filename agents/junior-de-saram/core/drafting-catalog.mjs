@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { dataRoot } from '../../../bridge/core/environment.mjs';
+import { fetchFirmDocument } from './file-server.mjs';
 import { retrieveSource } from './source-retrieval.mjs';
 
 const weekMs = 7 * 86400000;
@@ -50,8 +51,7 @@ export async function readIndexedText(entry) {
   const source = entry.markdown_path;
   const base = process.env.DESARAM_FILE_SERVER_URL;
   if (!base || !source || source.includes('://') || source.split('/').some((part) => !part || part === '.' || part === '..')) throw Error('Safe firm Markdown source unavailable');
-  const url = `${base.replace(/\/$/, '')}/doc/${source.split('/').map(encodeURIComponent).join('/')}`;
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30000) });
+  const response = await fetchFirmDocument(source);
   if (!response.ok) throw Error(`Firm document server returned HTTP ${response.status}`);
   const chunks = []; let size = 0;
   for await (const chunk of response.body) {

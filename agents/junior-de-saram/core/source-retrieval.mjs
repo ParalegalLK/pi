@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { fetchFirmDocument } from './file-server.mjs';
 
 const sources = { firm_document: 'legal_documents', book: 'legal_books', act: 'acts', regulation: 'regulations' };
 const hidden = /embedding|hash|metadata_model|extractor_version/i;
@@ -102,7 +103,7 @@ export async function retrieveSource(args, { fetcher = fetch } = {}) {
     if (!document.markdown_path || !process.env.DESARAM_FILE_SERVER_URL) throw Error('This record has no configured full-document route; retrieve its text chunks instead.');
     const parts = document.markdown_path.replace(/^\/+/, '').split('/');
     if (parts.some((part) => part === '..') || document.markdown_path.includes('://')) throw Error('Invalid indexed document path');
-    const response = await fetcher(`${process.env.DESARAM_FILE_SERVER_URL.replace(/\/$/, '')}/doc/${parts.map(encodeURIComponent).join('/')}`, { redirect: 'error', signal: AbortSignal.timeout(30000) });
+    const response = await fetchFirmDocument(parts.join('/'), { fetcher });
     if (!response.ok) throw Error(`Document source returned HTTP ${response.status}`);
     const bytes = []; let size = 0;
     for await (const chunk of response.body) { size += chunk.length; if (size > 8 * 1024 * 1024) throw Error('Document exceeds the full-text reading limit; retrieve indexed chunks instead.'); bytes.push(chunk); }

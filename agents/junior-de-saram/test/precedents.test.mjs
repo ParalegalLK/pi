@@ -18,7 +18,7 @@ test('catalog records template/sample status and copies only verified originals 
   const values = {
     DESARAM_TYPESENSE_URL: 'https://db.example', DESARAM_TYPESENSE_SEARCH_KEY: 'test-read-key',
     DESARAM_FILE_SERVER_URL: 'https://files.example', DESARAM_DRAFTING_SOURCE_URL: 'https://gateway.example',
-    DESARAM_DRAFTING_SOURCE_TOKEN: 'test-gateway-key',
+    DESARAM_DRAFTING_SOURCE_TOKEN: 'test-gateway-key', DESARAM_FILE_SERVER_KEY: 'test-file-server-key',
   };
   const previousEnv = Object.fromEntries(Object.keys(values).map((name) => [name, process.env[name]]));
   Object.assign(process.env, values);
@@ -29,6 +29,8 @@ test('catalog records template/sample status and copies only verified originals 
     { id: 'sample-0', document_id: 'sample', document_name: 'Executed Lease Agreement', document_type: 'Agreement', practice_area: 'Property', markdown_path: 'property/lease-sample.md', source_document: '/data/repository/property/lease-sample.docx', indexed_timestamp: 100, document_status: 'executed' },
   ];
   let indexSearches = 0; let originalReads = 0;
+  // The key each file server request carried (O5.9).
+  const fileServerKeys = [];
   let templateAvailable = true;
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (input, options = {}) => {
@@ -44,6 +46,7 @@ test('catalog records template/sample status and copies only verified originals 
       const matches = exact ? records.filter((row) => row.id === exact[1]) : cursor ? records.filter((row) => row.indexed_timestamp >= Number(cursor[1])) : records;
       return Response.json({ found: matches.length, hits: matches.map((document) => ({ document })) });
     }
+    if (url.hostname === 'files.example') fileServerKeys.push(options.headers?.Authorization);
     if (url.hostname === 'files.example') return new Response(url.pathname.includes('writ-template') ? '# Writ Petition Template\nName: [NAME]\n' : '# Executed Lease\nPrivate Client\n');
     if (url.pathname.endsWith('/status')) {
       const ids = JSON.parse(options.body).record_ids;
@@ -70,6 +73,8 @@ test('catalog records template/sample status and copies only verified originals 
     assert.equal(copy.source_use, 'template_copy');
     assert.equal(copy.original_unchanged, true);
     assert.equal(originalReads, 1);
+    assert.ok(fileServerKeys.length >= 2, 'the template check and the precedent read both asked the file server');
+    assert.ok(fileServerKeys.every((value) => value === 'Bearer test-file-server-key'), 'and each request carried the key');
     assert.deepEqual(await readFile(copy.copied_to), original);
     assert.ok(copy.copied_to.startsWith(conversation));
     templateAvailable = false;
