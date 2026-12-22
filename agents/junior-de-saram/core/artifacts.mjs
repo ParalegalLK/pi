@@ -20,7 +20,9 @@ function signature(userHash, chatHash, operationId, filename, expiresAt) {
 function signedUrl(operationId, filename) {
   const chat = currentChat();
   if (chat.native) return undefined;
-  const expiresAt = Math.floor(Date.now() / 1000) + Number(process.env.DS_LINK_TTL_HOURS || 168) * 3600;
+  // Whole seconds, as the download checks them: a lifetime like 0.5 hours must not add a fraction.
+  const hours = Number(process.env.DS_LINK_TTL_HOURS || 168);
+  const expiresAt = Math.floor(Date.now() / 1000 + (Number.isFinite(hours) && hours > 0 ? hours : 168) * 3600);
   const token = signature(chat.userHash, chat.chatHash, operationId, filename, expiresAt);
   const base = (process.env.JUNIOR_DE_SARAM_PUBLIC_URL || 'http://127.0.0.1:8160').replace(/\/$/, '');
   return `${base}/artifacts/${token}/${chat.userHash}/${chat.chatHash}/${operationId}/${encodeURIComponent(filename)}?exp=${expiresAt}`;

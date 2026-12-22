@@ -60,6 +60,22 @@ test("a link works until its time is over, then says so", async () => {
 	assert.equal((await download(`http://127.0.0.1:8160/artifacts/${valid}/${userHash}/${chatHash}/${operation}/${name}?exp=${soon}`)).status, 200);
 });
 
+test("a link lifetime with a fraction of an hour still gives a link that works", async () => {
+	const before = process.env.DS_LINK_TTL_HOURS;
+	process.env.DS_LINK_TTL_HOURS = "0.0084";
+	try {
+		const chat = await newChat();
+		const item = await publish(chat, "short.txt", "Short");
+		const expiry = new URL(item.download_url).searchParams.get("exp");
+		assert.match(expiry, /^\d+$/, "whole seconds");
+		assert.ok(Number(expiry) - Date.now() / 1000 < 40, "about 30 seconds from now");
+		assert.equal((await download(item.download_url)).status, 200);
+	} finally {
+		if (before === undefined) delete process.env.DS_LINK_TTL_HOURS;
+		else process.env.DS_LINK_TTL_HOURS = before;
+	}
+});
+
 test("only this chat's workspace can be published, and only finished formats", async () => {
 	const chat = await newChat();
 	const other = await newChat("b", "chat-0002");
