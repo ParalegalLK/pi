@@ -6,6 +6,7 @@
 #   docker export <container> | python3 -I image-scan.py <env file> [more text files]
 #
 # Prints PASS or FAIL lines for js-isolation-check.sh, and exits with the number of failures.
+import os
 import re
 import sys
 import tarfile
@@ -15,8 +16,10 @@ SECRET_NAME = re.compile(r"KEY|SECRET|TOKEN|PASSWORD|PASSWD|AUTH|CREDENTIAL|PRIV
 TOKEN_LIKE = re.compile(r"^[A-Za-z0-9_\-.=+]{24,}$")
 # The only Junior Silva files the Pi image may hold: the 2 text-only modules its extensions import
 # (the scope rules, and the citation linking), and the forward-only tool launcher. Everything else
-# under bridge/ is bridge code, and so is an agent's folder, apart from its extensions.
+# under bridge/ is bridge code, and so is an agent's folder, apart from its extensions and the files its profile
+# says they import (extensionFiles, passed in by the check as ISO_EXTENSION_FILES).
 ALLOWED_CODE = {"app/bridge/core/legal-scope.mjs", "app/bridge/core/legal-research.mjs", "app/bridge/mcp/launcher.mjs"}
+ALLOWED_CODE |= {name for name in os.environ.get("ISO_EXTENSION_FILES", "").split() if name.startswith("app/agents/")}
 AGENT_EXTENSION = re.compile(r"^app/agents/[^/]+/extensions/[^/]+\.ts$")
 
 env_file, *extra_files = sys.argv[1:]

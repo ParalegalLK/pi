@@ -3,9 +3,10 @@
 // from its profile, so the check itself holds no agent's names. It never prints a setting's value. Each line is
 //   name <variable in the check> <value>
 //   setting <the shared code's name> <the name this agent's .env uses>, such as JS_SLOTS DS_SLOTS
+//   extension-file <path in the Pi image>, a file the agent's Pi extensions import (its profile's extensionFiles)
 //
 //   docker exec -i <container> node --input-type=module - < agent-names.mjs
-const { agent, settingName } = await import("/app/bridge/core/environment.mjs");
+const { agent, agentFolder, settingName } = await import("/app/bridge/core/environment.mjs");
 
 const { bridgeContainer, network, piImage, prefix, runnerName, runnerPort } = agent.sandbox;
 const names = {
@@ -31,3 +32,4 @@ function line(...words) {
 }
 for (const [name, value] of Object.entries(names)) line("name", name, value);
 for (const name of settings) line("setting", name, settingName(name));
+for (const file of agent.extensionFiles ?? []) line("extension-file", "-", `app/agents/${agentFolder.split("/").at(-1)}/${file}`);

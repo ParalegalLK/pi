@@ -267,7 +267,8 @@ const server = createServer(async (req, res) => {
 	const model = gemini ? gemini[1] : body.model;
 	const { prompt, results, toolNames } = readCall(body, provider);
 	const scenario = SCENARIOS.exec(prompt)?.[1] ?? "NONE";
-	const workspace = /Use this request-only workspace for every file you create: (\S+?)\. /.exec(prompt)?.[1];
+	// Junior Silva's and Junior De Saram's prompts name the request folder in different words.
+	const workspace = /Use this (?:request-only workspace for every file you create|conversation workspace for generated files): (\S+?)\. /.exec(prompt)?.[1];
 	const otherPath = /\bPATH=(\S+)/.exec(prompt)?.[1];
 	const mark = /\bISO-MARK-[a-z0-9]+\b/.exec(prompt)?.[0] ?? "";
 	const tool = (wanted) => toolNames.find((name) => name === wanted || name.endsWith(`__${wanted}`)) ?? wanted;

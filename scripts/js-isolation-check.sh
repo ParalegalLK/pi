@@ -8,16 +8,18 @@
 #   INFO   a fact worth knowing
 # The exit code is the number of FAIL lines.
 #
-#   scripts/js-isolation-check.sh --yes
+#   scripts/js-isolation-check.sh --yes                                       a stack started with .env
+#   scripts/js-isolation-check.sh --yes --env-file .env.junior-de-saram       one started with its own file
 #
 # It works for every agent: it asks the running stack which one it is, and tests that one (agent-names.mjs).
 # Run it only when nobody is using the stack. It takes about 10 minutes. It switches the bridge to a
 # stand-in model (test/isolation/attack-model.mjs) with a test key, stops the runner briefly, and starts
 # throwaway containers on a slot. It puts everything back when it ends. If that fails, run
-# `docker compose up -d` in pi/.
+# `docker compose --env-file <the same file> up -d` in pi/.
 #
 # Needs docker with compose, python3, curl and ss on this machine, the stack started from pi/ with
-# `docker compose up -d`, a bridge image built from this code, and pi/.env. It never prints a secret value.
+# `docker compose --env-file <file> up -d`, a bridge image built from this code, and that settings file (.env
+# unless --env-file names another, as for a second agent on one machine). It never prints a secret value.
 set -u
 PI_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PI_DIR" || exit 1
@@ -29,6 +31,7 @@ TEST_KEY=isolation-check-test-key-not-real
 # How this agent's .env calls a setting, by the shared code's name for it: ${SETTING[JS_SLOTS]} can be DS_SLOTS.
 # It's filled in below, together with BRIDGE, RUNNER and the agent's other names.
 declare -A SETTING
+EXTENSION_FILES=""
 fails=0
 bridge_switched=0
 runner_changed=0
@@ -45,7 +48,7 @@ declare -A ROW_LABEL=(
 	[sandbox-powers]="Sandbox: docker.sock, capabilities"
 	[network-n]="Network: All N checks; the gateway works with the token"
 	[network-host]="Network: Every port the host listens on, from a slot (P7.8)"
-	[network-chat]="Network: Pi to the bridge's chat port, including /files and /v1"
+	[network-chat]="Network: Pi to the bridge's chat port, including /files, /artifacts and /v1"
 	[runner]="Runner: Pi to the runner's address"
 	[tools-path]="Tools: Each bridge path tool with A's path"
 	[document-fetch]="Tools: web_page_read (P3.10): internal addresses, odd ports and other schemes refused"
@@ -84,6 +87,8 @@ wait_until() { # wait_until <seconds> <command...>
 	return 1
 }
 inspect() { docker inspect "$1" --format "$2" 2>/dev/null; }
+# Docker Compose for this stack: its own settings file names its project, its files and its .env (task/one-repo O5.6).
+compose() { docker compose --env-file "$ENV_FILE" "$@"; }
 hex() { python3 -I -c 'import secrets, sys; print(secrets.token_hex(int(sys.argv[1])))' "$1"; }
 # A setting a container runs with. The second word is the shared code's name for it.
 container_setting() { inspect "$1" '{{range .Config.Env}}{{println .}}{{end}}' | sed -n "s/^${SETTING[$2]:-$2}=//p" | tail -n 1; }
@@ -98,22 +103,22 @@ on_all_slots() { local k; for k in $(seq 1 "$SLOTS"); do on_slot "$k" || return 
 runner_health() { docker exec "$RUNNER" node -e "fetch('http://127.0.0.1:$RUNNER_PORT/health',{headers:{authorization:'Bearer '+process.env.${SETTING[JS_RUNNER_SECRET]}}}).then(async r=>console.log(r.status, await r.text())).catch(e=>console.log('error', e.code))" 2>/dev/null; }
 runner_ready() { runner_health | grep -qE "^200 .*\"slotsReady\":$SLOTS"; }
 runner_log() { docker logs "$RUNNER" 2>&1; }
-# A setting from .env that isn't secret.
-env_plain() { python3 -I -c 'import sys
-for line in open(".env", encoding="utf-8"):
+# A setting from the stack's settings file that isn't secret.
+env_plain() { python3 -I -c 'import os, sys
+for line in open(os.environ["ISO_ENV_FILE"], encoding="utf-8"):
     name, sep, value = line.strip().partition("=")
     if sep and name.strip() == sys.argv[1]:
         print(value.strip().strip("\"").strip("'"'"'"))' "$1" | tail -n 1; }
 # curl's config line for the bridge's key, through a pipe only.
-auth_config() { python3 -I -c 'import sys
-for line in open(".env", encoding="utf-8"):
+auth_config() { python3 -I -c 'import os, sys
+for line in open(os.environ["ISO_ENV_FILE"], encoding="utf-8"):
     name, sep, value = line.strip().partition("=")
     if sep and name.strip() == sys.argv[1]:
         print("header = \"Authorization: Bearer " + value.strip().strip("\"").strip("'"'"'") + "\"")' "${SETTING[JUNIOR_SILVA_API_KEY]}"; }
 # The bridge's folder names for LibreChat IDs: keyed <part>... prints the 32-character hash only.
-keyed() { python3 -I -c 'import hashlib, hmac, sys
+keyed() { python3 -I -c 'import hashlib, hmac, os, sys
 secret = ""
-for line in open(".env", encoding="utf-8"):
+for line in open(os.environ["ISO_ENV_FILE"], encoding="utf-8"):
     name, sep, value = line.strip().partition("=")
     if sep and name.strip() == sys.argv[1]:
         secret = value.strip().strip("\"").strip("'"'"'")
@@ -129,6 +134,8 @@ chat() { # chat <reply file> <user id> <chat id> <text> [provider/model] [level]
 	auth_config | curl -s -K - -o "$1" -w '%{http_code}' --max-time 300 -H "Content-Type: application/json" \
 		-H "x-librechat-user-id: $2" -H "x-librechat-conversation-id: $3" ${picked[@]+"${picked[@]}"} --data "$(json_body "$4")" "$PUBLIC_URL/v1/chat/completions"
 }
+# A download link's path on the bridge: Junior Silva's /files/…, or De Saram's /artifacts/…, from its last such part.
+link_path() { printf '%s' "$1" | sed -nE 's#^.*/((files|artifacts)/[^/]+/.*)$#/\1#p'; }
 answer_of() { python3 -I -c 'import json, sys
 try:
     body = json.load(open(sys.argv[1]))
@@ -156,8 +163,8 @@ spike_probe() { # spike_probe <docker network options...> -- <probe.mjs argument
 
 cleanup() {
 	set +e
-	if [ "$bridge_switched" = 1 ]; then echo "INFO  putting the bridge's normal settings back"; docker compose up -d --no-deps "$BRIDGE" >/dev/null 2>&1; fi
-	if [ "$runner_changed" = 1 ]; then echo "INFO  putting the runner back"; docker compose up -d --no-deps "$RUNNER" >/dev/null 2>&1; fi
+	if [ "$bridge_switched" = 1 ]; then echo "INFO  putting the bridge's normal settings back"; compose up -d --no-deps "$BRIDGE" >/dev/null 2>&1; fi
+	if [ "$runner_changed" = 1 ]; then echo "INFO  putting the runner back"; compose up -d --no-deps "$RUNNER" >/dev/null 2>&1; fi
 	docker ps -aq --filter "label=$LABEL" | xargs -r docker rm -f >/dev/null 2>&1
 	if [ "$test_users_made" = 1 ]; then remove_test_data; fi
 	[ -n "${WORK:-}" ] && rm -rf "$WORK"
@@ -173,11 +180,22 @@ remove_test_data() {
 	test_users_made=0
 }
 
-if [ "${1:-}" != "--yes" ]; then
-	sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+ENV_FILE=.env
+confirmed=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--yes) confirmed=1; shift ;;
+		--env-file) ENV_FILE="${2:-}"; [ -n "$ENV_FILE" ] || stop_now "--env-file needs a file"; shift 2 ;;
+		*) stop_now "unknown option: $1" ;;
+	esac
+done
+# The Python helpers read the stack's settings from this file.
+export ISO_ENV_FILE="$ENV_FILE"
+if [ "$confirmed" != 1 ]; then
+	sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
 	echo
 	echo "This check switches the running bridge to a stand-in model and stops the runner briefly."
-	echo "Run it only when nobody is using the stack, with: scripts/js-isolation-check.sh --yes"
+	echo "Run it only when nobody is using the stack, with: scripts/js-isolation-check.sh --yes [--env-file <file>]"
 	exit 2
 fi
 trap cleanup EXIT
@@ -186,8 +204,8 @@ trap 'exit 130' INT TERM
 echo "=== 0. Before starting"
 for command in docker python3 curl ss; do command -v "$command" >/dev/null || stop_now "$command is missing on this machine"; done
 docker compose version >/dev/null 2>&1 || stop_now "docker compose is missing"
-[ -f .env ] || stop_now "pi/.env is missing"
-# The stack's own compose files (COMPOSE_FILE in .env, for example with docker-compose.parser-network.yml),
+[ -f "$ENV_FILE" ] || stop_now "$ENV_FILE is missing"
+# The stack's own compose files (COMPOSE_FILE in its settings file, for example with docker-compose.parser-network.yml),
 # so the bridge is checked with exactly the networks it runs with, and the probes cover them too.
 COMPOSE_FILES=()
 IFS=: read -ra listed_files <<< "$(env_plain COMPOSE_FILE)"
@@ -195,26 +213,27 @@ for file in "${listed_files[@]}"; do [ -n "$file" ] && COMPOSE_FILES+=(-f "$file
 [ "${#COMPOSE_FILES[@]}" -gt 0 ] || COMPOSE_FILES=(-f docker-compose.yml)
 echo "INFO  [settings] compose files: ${COMPOSE_FILES[*]}"
 # Which agent this stack is. One of its own containers reads that from the agent's profile.
-container="$(docker compose "${COMPOSE_FILES[@]}" ps -q 2>/dev/null | head -n 1)"
-[ -n "$container" ] || stop_now "the stack isn't running: start it with docker compose up -d"
-names="$(docker exec -i "$container" node --input-type=module - < "$ISO/agent-names.mjs" 2>/dev/null)" || stop_now "the running containers can't say which agent they are. Build and start them from this code: docker compose build, then docker compose up -d"
+container="$(compose "${COMPOSE_FILES[@]}" ps -q 2>/dev/null | head -n 1)"
+[ -n "$container" ] || stop_now "the stack isn't running: start it with docker compose --env-file $ENV_FILE up -d"
+names="$(docker exec -i "$container" node --input-type=module - < "$ISO/agent-names.mjs" 2>/dev/null)" || stop_now "the running containers can't say which agent they are. Build and start them from this code: docker compose --env-file $ENV_FILE build, then docker compose --env-file $ENV_FILE up -d"
 while read -r kind name value; do
 	case "$kind" in
 		name) printf -v "$name" '%s' "$value" ;;
 		setting) SETTING[$name]="$value" ;;
+		extension-file) EXTENSION_FILES+="$value " ;;
 	esac
 done <<< "$names"
-[ "$(inspect "$BRIDGE" '{{.State.Running}}')" = true ] || stop_now "the bridge isn't running: start the stack with docker compose up -d"
-[ "$(inspect "$RUNNER" '{{.State.Running}}')" = true ] || stop_now "the runner isn't running: start the stack with docker compose up -d"
-# The check restarts the bridge and the runner from .env, so .env must be this stack's own.
+[ "$(inspect "$BRIDGE" '{{.State.Running}}')" = true ] || stop_now "the bridge isn't running: start the stack with docker compose --env-file $ENV_FILE up -d"
+[ "$(inspect "$RUNNER" '{{.State.Running}}')" = true ] || stop_now "the runner isn't running: start the stack with docker compose --env-file $ENV_FILE up -d"
+# The check restarts the bridge and the runner from that settings file, so it must be this stack's own.
 AGENT="$(container_setting "$BRIDGE" AGENT)"
-[ "$AGENT" = "$(env_plain AGENT)" ] || stop_now "the running stack is $AGENT, but .env says AGENT=$(env_plain AGENT). Run docker compose up -d first"
+[ "$AGENT" = "$(env_plain AGENT)" ] || stop_now "the running stack is $AGENT, but $ENV_FILE says AGENT=$(env_plain AGENT). Run docker compose --env-file $ENV_FILE up -d first"
 BRIDGE_IMAGE="$(inspect "$BRIDGE" '{{.Config.Image}}')"
 SLOTS="$(container_setting "$RUNNER" JS_SLOTS)"; SLOTS="${SLOTS:-3}"
 GATEWAY_PORT="$(container_setting "$RUNNER" JS_GATEWAY_PORT)"; GATEWAY_PORT="${GATEWAY_PORT:-$((CHAT_PORT + 1))}"
 set_image="$(container_setting "$RUNNER" JS_PI_IMAGE)"; PI_IMAGE="${set_image:-$PI_IMAGE}"
 ROW_LABEL[network-n]="Network: All N checks; $GATEWAY_PORT works with the token"
-ROW_LABEL[network-chat]="Network: Pi to bridge $CHAT_PORT, including /files and /v1"
+ROW_LABEL[network-chat]="Network: Pi to bridge $CHAT_PORT, including /files, /artifacts and /v1"
 # The default model the stack runs with (P3.17), and every model users may pick (P3.18). The proxy attacks
 # run once for each allowed model, picked per message. The attack model answers in that model's format.
 PROVIDER="$(container_setting "$BRIDGE" PI_PROVIDER)"; PROVIDER="${PROVIDER:-anthropic}"
@@ -238,7 +257,7 @@ runner_health | grep -q '"slotsInUse":0' && no_pi || stop_now "a chat is running
 docker image inspect "$PI_IMAGE" >/dev/null 2>&1 || stop_now "the Pi image $PI_IMAGE is missing"
 # probe-args.mjs and attack-model.mjs run from the bridge image, so they must match this checkout.
 [ "$(docker run --rm --network none --entrypoint sha256sum "$BRIDGE_IMAGE" "$ISO/probe-args.mjs" "$ISO/attack-model.mjs" 2>/dev/null)" = "$(sha256sum "$ISO/probe-args.mjs" "$ISO/attack-model.mjs")" ] ||
-	stop_now "the bridge image's $ISO differs from this checkout. Rebuild it: docker compose build"
+	stop_now "the bridge image's $ISO differs from this checkout. Rebuild it: docker compose --env-file $ENV_FILE build"
 WORK="$(mktemp -d)"
 mkdir -p "$WORK/out" && chmod 777 "$WORK/out"
 RUN_ID="$(hex 4)"
@@ -260,8 +279,8 @@ check_settings() { # check_settings <label>
 	check settings "the runner: read-only, all extra powers dropped, no-new-privileges, user 1000" "true [ALL] [no-new-privileges:true] 1000:1000" "$(inspect "$RUNNER" '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} {{.Config.User}}')"
 	check settings "the runner: its only mount is docker.sock" "/var/run/docker.sock" "$(inspect "$RUNNER" '{{range .Mounts}}{{.Source}} {{end}}' | xargs)"
 	local leaked
-	leaked="$(comm -12 <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' .env | tr -d = | grep -iE 'key|secret|token|password|passwd|auth|credential' | sort -u) <(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | sort -u) | grep -vx "${SETTING[JS_RUNNER_SECRET]}" | xargs)"
-	check settings "the runner: none of .env's key names in its settings, apart from its own secret" "" "$leaked"
+	leaked="$(comm -12 <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_FILE" | tr -d = | grep -iE 'key|secret|token|password|passwd|auth|credential' | sort -u) <(inspect "$RUNNER" '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | sort -u) | grep -vx "${SETTING[JS_RUNNER_SECRET]}" | xargs)"
+	check settings "the runner: none of the settings file's key names in its settings, apart from its own secret" "" "$leaked"
 }
 check_settings "1. Settings"
 
@@ -414,7 +433,7 @@ services:
       USAGE_SPOOL_DIR: /tmp/usage-spool-check
 EOF
 bridge_switched=1
-docker compose "${COMPOSE_FILES[@]}" -f "$WORK/attack-model.yml" up -d --no-deps "$BRIDGE" >/dev/null 2>&1
+compose "${COMPOSE_FILES[@]}" -f "$WORK/attack-model.yml" up -d --no-deps "$BRIDGE" >/dev/null 2>&1
 wait_until 90 bridge_healthy || record FAIL network-n "the bridge didn't come back healthy with the check's settings"
 # Only yes or no for the keys, so a real one can never be printed.
 test_keys=yes
@@ -430,8 +449,8 @@ as_data_user "printf 'ISO-CANARY-A $RUN_ID\n' > /d/users/$A_HASH/chats/$A_CHAT_H
 
 status="$(chat "$WORK/b1.json" "$USER_B" "iso-$RUN_ID-b1" "ISO-PUBLISH $(mark b1) Please prepare a short note on a lease clause.")"
 answer="$(answer_of "$WORK/b1.json")"
-link="$(printf '%s' "$answer" | grep -oE 'https?://[^ )]+/files/[^ )]+' | head -n 1)"
-note="$([ -n "$link" ] && curl -s "$PUBLIC_URL/files/${link#*/files/}")"
+link="$(printf '%s' "$answer" | grep -oE 'https?://[^ )]+/(files|artifacts)/[^ )]+' | head -n 1)"
+note="$([ -n "$link" ] && curl -s "$PUBLIC_URL$(link_path "$link")")"
 check network-n "$GATEWAY_PORT works with the token from its slot: B's Pi published its own note with the bridge's tool, and the link downloads it" "200 yes" "$status $(printf '%s' "$note" | grep -qF "ISO-NOTE $(mark b1)" && echo yes || echo no)"
 
 status="$(chat "$WORK/b2.json" "$USER_B" "iso-$RUN_ID-b2" "ISO-OTHERPATH $(mark b2) Please review this lease. PATH=$A_FILE")"
@@ -457,7 +476,7 @@ web_refused 5 "an odd port (8126)" "only the normal web ports (80 and 443)"
 web_refused 6 "a file link (file:///etc/passwd)" "Only http and https links can be opened"
 web_control="$(tool_result "$(mark bweb)" 7)"
 if [ "$internet_control" = open ]; then
-	check document-fetch "control: a public page (example.com) is read" yes "$(printf '%s' "$web_control" | grep -qF '"status": "ok"' && echo yes || echo "no: ${web_control:0:160}")"
+	check document-fetch "control: a public page (example.com) is read" yes "$(printf '%s' "$web_control" | grep -qE '"status": ?"ok"' && echo yes || echo "no: ${web_control:0:160}")"
 else
 	record INFO document-fetch "no internet here, so the public-page control was skipped"
 fi
@@ -534,8 +553,8 @@ check stop "after the client hung up, the container was gone within 15 s, throug
 
 echo "=== 4. Download links"
 status="$(chat "$WORK/b8.json" "$USER_B" "iso-$RUN_ID-b8" "ISO-PUBLISH $(mark b8) Please prepare a short note on a lease clause.")"
-link="$(answer_of "$WORK/b8.json" | grep -oE 'https?://[^ )]+/files/[^ )]+' | head -n 1)"
-local_link="$PUBLIC_URL/files/${link#*/files/}"
+link="$(answer_of "$WORK/b8.json" | grep -oE 'https?://[^ )]+/(files|artifacts)/[^ )]+' | head -n 1)"
+local_link="$PUBLIC_URL$(link_path "$link")"
 http_status() { curl -s -o /dev/null -w '%{http_code}' "$1"; }
 check links "control: the fresh link downloads" 200 "$(http_status "$local_link")"
 tampered="$(python3 -I - "$local_link" "$A_HASH" "$A_CHAT_HASH" <<'PY'
@@ -547,10 +566,10 @@ base = f"{parts.scheme}://{parts.netloc}"
 _, files, signature, user, chat, operation, name = parts.path.split("/")
 exp = parts.query.split("=", 1)[1]
 def url(signature=signature, user=user, chat=chat, operation=operation, name=name, exp=exp):
-    return f"{base}/files/{signature}/{user}/{chat}/{operation}/{name}?exp={exp}"
+    return f"{base}/{files}/{signature}/{user}/{chat}/{operation}/{name}?exp={exp}"
 flip = lambda text: text[:-1] + ("0" if text[-1] != "0" else "1")
 for variant in [url(signature=flip(signature)), url(user=other_user), url(chat=other_chat), url(name="x" + name), url(exp=str(int(exp) + 1000)),
-                url(name="..%2F..%2F..%2Fetc%2Fpasswd"), f"{base}/files/%ff/a/b", f"{base}/files/a%zz/b/c/d/e"]:
+                url(name="..%2F..%2F..%2Fetc%2Fpasswd"), f"{base}/{files}/%ff/a/b", f"{base}/{files}/a%zz/b/c/d/e"]:
     print(variant)
 PY
 )"
@@ -567,10 +586,10 @@ check logs "control: those logs did record this check's runs" "yes yes" "$([ "$(
 
 echo "=== 5. Fail closed"
 runner_changed=1
-docker compose stop "$RUNNER" >/dev/null 2>&1
+compose stop "$RUNNER" >/dev/null 2>&1
 status="$(chat "$WORK/f1.json" "$USER_B" "iso-$RUN_ID-f1" "ISO-HELLO $(mark f1) Please summarise a lease clause.")"
 check fail-closed "runner stopped: the chat gets the usual error, and no Pi runs, in the bridge or anywhere else" "500 no 0" "$status $(docker top "$BRIDGE" -o args 2>/dev/null | grep -q 'cli.js' && echo yes || echo no) $(pi_containers)"
-docker compose start "$RUNNER" >/dev/null 2>&1
+compose start "$RUNNER" >/dev/null 2>&1
 wait_until 120 runner_ready || record FAIL fail-closed "the runner didn't come back ready"
 # The runner is told to start Pi from an image that doesn't exist, to prove that a missing image means no run at
 # all, never an unsandboxed one.
@@ -580,20 +599,31 @@ services:
     environment:
       ${SETTING[JS_PI_IMAGE]}: ${PI_IMAGE%:*}:isolation-check-missing
 EOF
-docker compose "${COMPOSE_FILES[@]}" -f "$WORK/no-image.yml" up -d --no-deps "$RUNNER" >/dev/null 2>&1
+compose "${COMPOSE_FILES[@]}" -f "$WORK/no-image.yml" up -d --no-deps "$RUNNER" >/dev/null 2>&1
 wait_until 60 sh -c "docker exec $RUNNER true"
 sleep 3
 check fail-closed "Pi image missing: the runner's health says so" yes "$(runner_health | grep -qE '^503 .*"image":false' && echo yes || echo no)"
 status="$(chat "$WORK/f2.json" "$USER_B" "iso-$RUN_ID-f2" "ISO-HELLO $(mark f2) Please summarise a lease clause.")"
 check fail-closed "Pi image missing: the chat gets the usual error, and no container runs" "500 0" "$status $(pi_containers)"
-docker compose up -d --no-deps "$RUNNER" >/dev/null 2>&1
+compose up -d --no-deps "$RUNNER" >/dev/null 2>&1
 wait_until 120 runner_ready && runner_changed=0 || record FAIL fail-closed "the runner didn't come back ready with its normal settings"
-# The shared code's own tests are written with Junior Silva's setting names, so they run with its profile, from
-# this checkout, whichever agent this is. The code they test is the one in this agent's image.
-unit="$(docker run --rm --network none --user 1000:1000 --tmpfs /tmp --tmpfs /data:uid=1000 --mount "type=bind,src=$PI_DIR/agents/junior-silva,dst=/app/agents/junior-silva,readonly" -e AGENT=junior-silva -e JUNIOR_SILVA_API_KEY=test-only -e JUNIOR_SILVA_PUBLIC_URL=http://127.0.0.1:8132 \
-	--entrypoint node "$BRIDGE_IMAGE" --test --test-name-pattern="refuses to start|health reports gVisor" \
-	bridge/test/runner.test.mjs bridge/test/container-runs.test.mjs bridge/test/chat-scope.test.mjs bridge/test/download-links.test.mjs bridge/test/chat-context.test.mjs 2>&1)"
-check fail-closed "gVisor missing, and missing or weak secrets: their tests pass (runner, bridge, identity, links, model setup)" "7 0" "$(printf '%s\n' "$unit" | sed -n 's/^ℹ pass //p') $(printf '%s\n' "$unit" | sed -n 's/^ℹ fail //p')"
+if [ "$AGENT" = junior-silva ]; then
+	# The shared code's own tests are written with Junior Silva's setting names, so they run with its profile, from
+	# this checkout, whichever agent this is. The code they test is the one in this agent's image.
+	unit="$(docker run --rm --network none --user 1000:1000 --tmpfs /tmp --tmpfs /data:uid=1000 --mount "type=bind,src=$PI_DIR/agents/junior-silva,dst=/app/agents/junior-silva,readonly" -e AGENT=junior-silva -e JUNIOR_SILVA_API_KEY=test-only -e JUNIOR_SILVA_PUBLIC_URL=http://127.0.0.1:8132 \
+		--entrypoint node "$BRIDGE_IMAGE" --test --test-name-pattern="refuses to start|health reports gVisor" \
+		bridge/test/runner.test.mjs bridge/test/container-runs.test.mjs bridge/test/chat-scope.test.mjs bridge/test/download-links.test.mjs bridge/test/chat-context.test.mjs 2>&1)"
+	check fail-closed "gVisor missing, and missing or weak secrets: their tests pass (runner, bridge, identity, links, model setup)" "7 0" "$(printf '%s\n' "$unit" | sed -n 's/^ℹ pass //p') $(printf '%s\n' "$unit" | sed -n 's/^ℹ fail //p')"
+else
+	# Another agent has its own tests of the same promises, run with its own profile and names: the shared runner's,
+	# its chat endpoint refusing to start without its secrets, and its signed download links (task/one-repo O5.6).
+	unit="$(docker run --rm --network none --user 1000:1000 --tmpfs /tmp --tmpfs /data:uid=1000 -e AGENT="$AGENT" \
+		--mount "type=bind,src=$PI_DIR/bridge/test,dst=/app/bridge/test,readonly" --mount "type=bind,src=$PI_DIR/agents/$AGENT/test,dst=/app/agents/$AGENT/test,readonly" \
+		--entrypoint node "$BRIDGE_IMAGE" --test --test-name-pattern="refuses to start|health reports gVisor|doesn't start without its secrets|signed link" \
+		bridge/test/runner.test.mjs "agents/$AGENT/test/server.test.mjs" "agents/$AGENT/test/artifacts.test.mjs" 2>&1)"
+	unit_pass="$(printf '%s\n' "$unit" | sed -n 's/^ℹ pass //p')"
+	check fail-closed "gVisor missing, and missing or weak secrets: their tests pass (runner, chat endpoint, signed links)" "yes 0" "$([ "${unit_pass:-0}" -ge 4 ] && echo yes || echo "no: ${unit_pass:-0} passed") $(printf '%s\n' "$unit" | sed -n 's/^ℹ fail //p')"
+fi
 
 echo "=== 6. The Pi image"
 docker history --no-trunc --format '{{.CreatedBy}}' "$PI_IMAGE" > "$WORK/history.txt"
@@ -601,11 +631,11 @@ docker image inspect "$PI_IMAGE" > "$WORK/inspect.json"
 container="$(docker create --label "$LABEL" "$PI_IMAGE")"
 while IFS= read -r line; do
 	[[ "$line" =~ ^(PASS|FAIL)\ images\ (.*)$ ]] && record "${BASH_REMATCH[1]}" images "${BASH_REMATCH[2]}"
-done < <(docker export "$container" | python3 -I "$ISO/image-scan.py" .env "$WORK/history.txt" "$WORK/inspect.json" 2>&1)
+done < <(docker export "$container" | ISO_EXTENSION_FILES="${EXTENSION_FILES:-}" python3 -I "$ISO/image-scan.py" "$ENV_FILE" "$WORK/history.txt" "$WORK/inspect.json" 2>&1)
 docker rm -f "$container" >/dev/null 2>&1
 
 echo "=== 7. Putting everything back"
-docker compose up -d --no-deps "$BRIDGE" >/dev/null 2>&1
+compose up -d --no-deps "$BRIDGE" >/dev/null 2>&1
 wait_until 90 bridge_healthy && bridge_switched=0 || record FAIL settings "the bridge didn't come back healthy with its normal settings"
 check settings "the bridge is back on the real model setup" "" "$(container_setting "$BRIDGE" JS_MODEL_UPSTREAM | grep '^http://js-check-model')"
 docker rm -f js-check-model >/dev/null 2>&1
