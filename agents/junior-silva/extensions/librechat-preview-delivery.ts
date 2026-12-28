@@ -67,6 +67,9 @@ export default function libreChatPreviewDelivery(pi: ExtensionAPI) {
 	});
 	pi.on("message_end", (event) => {
 		if ((!pending.length && !downloads.length) || event.message.role !== "assistant") return;
+		// A message that still asks for a tool isn't the answer yet. Pi replaces the whole message with what this returns,
+		// so changing it here would drop the tool call and end the run.
+		if (event.message.content.some((part) => part.type === "toolCall")) return;
 		const text = removeUntrustedHtmlPreview(event.message.content.filter((part) => part.type === "text").map((part) => part.text || "").join("\n"));
 		const links = downloads.filter((item) => !text.includes(item.url)).map((item) => `- [${item.label}](${item.url})`);
 		const delivery = links.length ? `## Files\n\n${links.join("\n")}` : "";

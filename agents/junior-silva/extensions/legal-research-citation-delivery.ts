@@ -70,6 +70,9 @@ export default function legalResearchCitationDelivery(pi: ExtensionAPI) {
 
 	pi.on("message_end", (event) => {
 		if (event.message.role !== "assistant") return;
+		// A message that still asks for a tool isn't the answer yet. Pi replaces the whole message with what this returns,
+		// so changing it here would drop the tool call and end the run.
+		if (event.message.content.some((part) => part.type === "toolCall")) return;
 		const text = event.message.content.filter((part) => part.type === "text").map((part) => part.text || "").join("\n");
 		if (!text.trim()) return;
 		// The hosted endpoint reconciles a generated-but-undelivered file. Do not

@@ -57,6 +57,27 @@ test("sources behind the answer keep their links", () => {
 	assert.match(answer, /https:\/\/docs\.example\/rent/);
 });
 
+// A middle message: some text and the AI's next tool call. Pi replaces the whole message with what the helper
+// returns, so the helper must leave it alone, or the tool call is lost and the run ends (issue A, task/one-repo O6).
+const asksForTool = (text) => ({ message: { role: "assistant", stopReason: "toolUse", content: [{ type: "text", text }, { type: "toolCall", id: "call-1", name: "document_read", arguments: { file_path: "a.pdf" } }] } });
+
+test("a message that still asks for a tool is left as it is, so the tool call isn't lost", () => {
+	const send = load(delivery);
+	send("agent_start");
+	// A local path would be tidied away, but not while the AI still has a tool to call.
+	assert.equal(send("message_end", asksForTool("Let me check.\nIt is at /data/workspace/lease.docx")), undefined);
+	assert.doesNotMatch(textOf(send("message_end", says("Let me check.\nIt is at /data/workspace/lease.docx"))), /\/data\/workspace/);
+	// After a search, a middle sentence gets no sources: those go on the final answer.
+	send("tool_result", { toolName: "mcp__de_saram_legal__firm_research", isError: false, content: [{ type: "text", text: "A lease[^1].\n\n[^1]: [Rent Act](https://docs.example/rent)" }] });
+	assert.equal(send("message_end", asksForTool("Let me read the rest.")), undefined);
+	// After a published file, the link and the preview wait for the final answer too.
+	send("tool_result", published);
+	assert.equal(send("message_end", asksForTool("The lease is ready. Let me check it once more.")), undefined);
+	const answer = textOf(send("message_end", says("The lease is ready.")));
+	assert.equal(answer.split(link).length - 1, 1);
+	assert.equal(answer.split(":::artifact{").length - 1, 1);
+});
+
 test("his instructions follow Pi's own, with the message's folder and his final-answer skill", async () => {
 	// Pi runs in a folder that has the skills, as /app in the Pi image.
 	const folder = await mkdtemp(path.join(os.tmpdir(), "de-saram-prompt-"));

@@ -84,14 +84,16 @@ async function ask(provider, model, chatId, prompt) {
 			},
 			prompt,
 		});
-		let answer = "";
+		let answer = ""; let stopReason;
 		for await (const line of readline.createInterface({ input: pi.stdout })) {
 			let event; try { event = JSON.parse(line); } catch { continue; }
-			if (event.type === "message_end" && event.message?.role === "assistant") answer = (event.message.content || []).filter((part) => part.type === "text").map((part) => part.text).join("");
+			if (event.type !== "message_end" || event.message?.role !== "assistant") continue;
+			answer = (event.message.content || []).filter((part) => part.type === "text").map((part) => part.text).join("");
+			stopReason = event.message.stopReason;
 		}
 		const ending = await pi.done;
 		assert.equal(ending.exitCode, 0, ending.detail);
-		return { answer, token };
+		return { answer, token, stopReason };
 	} finally {
 		revokeRunToken(token);
 	}
@@ -128,5 +130,17 @@ for (const { name, provider, model, path: route, key, problem } of cases) {
 		const tools = JSON.stringify(seen[0].body);
 		assert.ok(["document_read", "web_page_read", "firm_research", "de_saram_precedent_search"].every((tool) => tools.includes(tool)), "the AI was offered his tools");
 		assert.deepEqual(refusals.slice(before).filter((line) => /Refused a model call/.test(line)), []);
+	});
+}
+
+// A sentence next to a tool call: his delivery helper tidies the text (here it removes a local path), and must not
+// drop the tool call with it, or Pi ends the run halfway (issue A, task/one-repo O6).
+for (const { name, provider, model } of cases) {
+	test(`with ${name}, a sentence next to a tool call doesn't end the run`, async () => {
+		fake.script([{ text: "Let me check.\nIt is at /data/workspace/x.md", tool: "document_read", input: { file_path: "/etc/passwd" } }, { text: `FAKE-${name}: checked.` }]);
+		const reply = await ask(provider, model, `real-pi-${provider}-3`, "Check the document.");
+		assert.equal(fake.requests.length, 2, "the tool ran and the AI was asked again");
+		assert.equal(reply.answer, `FAKE-${name}: checked.`);
+		assert.equal(reply.stopReason, "stop");
 	});
 }
