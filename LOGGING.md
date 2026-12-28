@@ -4,7 +4,7 @@ Junior Silva writes one structured trace for each OpenAI-compatible request and 
 
 ## Location
 
-The default location is `junior-silva/logs/traces/<UTC-date>/<request-id>/` in a native checkout.
+The default location is `bridge/logs/traces/<UTC-date>/<request-id>/` in a native checkout.
 
 In Docker, the bridge writes them to `/data/logs`, inside its data folder. That's the host folder named by `JS_HOST_DATA_ROOT` in `.env`, so the traces survive a container recreation, at `$JS_HOST_DATA_ROOT/logs/traces/` on the host. Each message's Pi container gets only its own chat's folders, so no Pi can read a trace. The data folder is mode 700 and owned by user 1000, so read the traces as that user, or with sudo.
 
@@ -80,7 +80,7 @@ This creates a separate, stable import folder rather than merging files into nat
 If the `chat-dev` SSH alias is configured only in WSL (rather than in Windows `%USERPROFILE%\.ssh\config`), run the copy through WSL instead. It writes to the same local directory:
 
 ```bash
-local_import='/mnt/d/Intern/Work/Junior Silva V2/pi/junior-silva/logs/traces/server-chat-dev'
+local_import='/mnt/d/Intern/Work/Junior Silva V2/pi/bridge/logs/traces/server-chat-dev'
 mkdir -p "$local_import"
 scp -r 'chat-dev:<JS_HOST_DATA_ROOT>/logs/traces/.' "$local_import"
 find "$local_import" -type f -name trace.json | wc -l

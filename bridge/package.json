@@ -1,0 +1,13 @@
+{
+  "name": "junior-silva-v2-bridge",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mozilla/readability": "0.6.0",
+    "linkedom": "0.18.15",
+    "mammoth": "1.10.0",
+    "mongodb": "7.9.1",
+    "pdf-parse": "1.1.1",
+    "turndown": "7.2.5"
+  }
+}

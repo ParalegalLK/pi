@@ -1,7 +1,8 @@
-# This file builds three images:
+# This file builds three images for one agent, the one AGENT names (its folder in agents/). Docker Compose
+# takes AGENT from .env; without Compose, give it with --build-arg:
 #   bridge (the default):  docker compose build junior-silva-v2
-#   pi-sandbox:            docker build --target pi-sandbox -t junior-silva-pi:local .
-#   runner:                docker build --target runner -t junior-silva-runner:local .
+#   pi-sandbox:            docker build --build-arg AGENT=junior-silva --target pi-sandbox -t junior-silva-pi:local .
+#   runner:                docker build --build-arg AGENT=junior-silva --target runner -t junior-silva-runner:local .
 #
 # The base image is pinned by digest, so a moved tag can't start a surprise full rebuild. The digest
 # is the multi-platform index, so the same line builds on x86 and ARM servers. To move to a newer
@@ -47,8 +48,18 @@ RUN rm -rf packages/ai/src/providers/data \
     && npm run hydrate:model-data \
     && npm run build:offline
 
+# The agent's own files, sorted into what each image may hold. A missing or unknown AGENT stops the build
+# here. The long steps in the other stages don't depend on AGENT, so every agent shares their build cache.
+FROM ${NODE_IMAGE} AS agent
+ARG AGENT
+WORKDIR /app
+COPY bridge/core/agent.mjs bridge/core/environment.mjs ./bridge/core/
+COPY deploy/agent-files.mjs ./deploy/
+COPY agents ./agents
+RUN AGENT="${AGENT}" node deploy/agent-files.mjs /out
+
 # Stage 2: the Pi sandbox image. Each Pi run gets its own container from this image (plan 3.10).
-# It holds only Pi, its 4 hosted extensions, the skills, and the tools and libraries they use:
+# It holds only Pi, the agent's hosted extensions, the skills, and the tools and libraries they use:
 # no server code, tests or keys. Everything is built in, because the container has no internet.
 FROM ${NODE_IMAGE} AS pi-sandbox
 WORKDIR /app
@@ -85,20 +96,24 @@ COPY --from=build /app/packages/coding-agent/schemas ./packages/coding-agent/sch
 COPY deploy/pi-libs/check-pi-packages.mjs /tmp/check-pi-packages.mjs
 # Also removes npm's own logs from the steps above. They hold no secrets, but don't belong in the image.
 RUN node /tmp/check-pi-packages.mjs && rm -rf /tmp/check-pi-packages.mjs /root/.npm
-# Only the 4 hosted extensions, and the 2 bridge files they import. Both only work on text, and
-# import nothing themselves.
-COPY .pi/extensions/junior-silva-legal-context.ts .pi/extensions/junior-silva-scope-guard.ts \
-     .pi/extensions/legal-research-citation-delivery.ts .pi/extensions/librechat-preview-delivery.ts ./.pi/extensions/
-COPY junior-silva/core/legal-scope.mjs junior-silva/core/legal-research.mjs ./junior-silva/core/
+# The software only this agent needs. It's before the agent's other files, so a changed skill doesn't install
+# it again.
+COPY deploy/agent-software.sh /tmp/agent-software.sh
+COPY --from=agent /out/software/pi/ /tmp/software/
+RUN bash /tmp/agent-software.sh /tmp/software && rm -rf /tmp/software /tmp/agent-software.sh
+# The 2 bridge files the agent's extensions import. Both only work on text, and import nothing themselves.
+COPY bridge/core/legal-scope.mjs bridge/core/legal-research.mjs ./bridge/core/
 # Pi's tool helper only forwards tool calls to the bridge, and holds no tool code. It goes where
-# .pi/mcp.json already looks.
-COPY .pi/mcp.json ./.pi/mcp.json
-COPY junior-silva/mcp/sandbox-launcher.mjs ./junior-silva/mcp/launcher.mjs
+# .pi/mcp.json looks, which comes with the agent's files below.
+COPY bridge/mcp/sandbox-launcher.mjs ./bridge/mcp/launcher.mjs
 COPY .agents/skills ./.agents/skills
 # The start-up script checks the runner's settings, fills Pi's settings folder (/run/pi-agent, in
 # memory), makes this message's folder, then starts Pi.
 COPY deploy/pi-entrypoint.sh ./deploy/pi-entrypoint.sh
 COPY deploy/pi-agent-seed ./deploy/pi-agent-seed
+# The agent's hosted extensions, its own skills next to the shared ones, and the settings the start-up script
+# reads. The rest of its folder is bridge code, so it stays out.
+COPY --from=agent /out/pi/ ./
 ENV NODE_ENV=production \
     LANG=C.UTF-8 \
     TZ=Asia/Colombo \
@@ -113,25 +128,30 @@ ENTRYPOINT ["/app/deploy/pi-entrypoint.sh"]
 FROM ${NODE_IMAGE} AS runner
 COPY --from=docker:29.9.2-cli@sha256:5e6baf67325a79f64ed3bed6863954d5e05d0f3d4e57cbdb14809346814bbfdb /usr/local/bin/docker /usr/local/bin/docker
 WORKDIR /app
-COPY junior-silva/runner ./junior-silva/runner
+# The agent's profile gives the names and the network. It's plain data, with no keys (bridge/core/agent.mjs).
+COPY bridge/core/agent.mjs bridge/core/environment.mjs ./bridge/core/
+COPY --from=agent /out/runner/ ./
+COPY bridge/runner ./bridge/runner
 ENV NODE_ENV=production
 USER node
-EXPOSE 8128
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.JS_RUNNER_PORT||8128)+'/health',{headers:{authorization:'Bearer '+process.env.JS_RUNNER_SECRET}}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-CMD ["node", "junior-silva/runner/server.mjs"]
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["node", "bridge/runner/health.mjs"]
+CMD ["node", "bridge/runner/server.mjs"]
 
 # Stage 4: the bridge image. Keep it last: `docker compose build` builds the last stage.
 FROM build AS bridge
-COPY junior-silva/package.json junior-silva/package-lock.json ./junior-silva/
-RUN npm --prefix junior-silva ci --omit=dev --ignore-scripts
+COPY deploy/agent-software.sh /tmp/agent-software.sh
+COPY --from=agent /out/software/bridge/ /tmp/software/
+RUN bash /tmp/agent-software.sh /tmp/software && rm -rf /tmp/software /tmp/agent-software.sh
+COPY bridge/package.json bridge/package-lock.json ./bridge/
+RUN npm --prefix bridge ci --omit=dev --ignore-scripts
 
 COPY .pi ./.pi
 COPY .agents ./.agents
-COPY junior-silva ./junior-silva
+COPY --from=agent /out/bridge/ ./
+COPY bridge ./bridge
 COPY Overview.md ./Overview.md
 RUN mkdir -p /data/artifacts /data/uploads /data/sessions /data/pi-agent && chown -R node:node /data
 USER node
 
-EXPOSE 8126
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:8126/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-CMD ["node", "junior-silva/server/openai.mjs"]
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["node", "bridge/server/health.mjs"]
+CMD ["node", "bridge/server/openai.mjs"]

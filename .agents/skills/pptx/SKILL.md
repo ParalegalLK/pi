@@ -1,12 +1,20 @@
 ---
 name: pptx
-description: "Presentation creation, editing, and analysis. When Claude needs to work with presentations (.pptx files) for: (1) Creating new presentations, (2) Modifying or editing content, (3) Working with layouts, (4) Adding comments or speaker notes, or any other presentation tasks"
+description: "Presentation creation, editing, and analysis. When Pi needs to work with presentations (.pptx files) for: (1) Creating new presentations, (2) Modifying or editing content, (3) Working with layouts, (4) Adding comments or speaker notes, or any other presentation tasks"
 license: Proprietary. LICENSE.txt has complete terms
 ---
 
 # PPTX creation, editing, and analysis
 
 ## Overview
+
+### Runtime and document integrity
+
+The supplied JavaScript helpers are CommonJS modules and can be required directly from this skill directory. Python, Node, LibreOffice and Chromium are available in this runtime.
+
+For long legal instrument titles, wrap deliberately across lines or reduce the title font so every line remains inside the slide margins. Use short descriptive source labels with clickable hyperlinks instead of printing long repository URLs or internal record IDs on slides. Keep those exact URLs in the hyperlink targets and, where useful, speaker notes. Inspect the full final slide renders for clipped titles and text, including the longest title; an HTML layout check alone does not prove the PowerPoint text fits.
+
+Keep visible text such as `Perera & Sons` in its normal form. In the installed PptxGenJS version, the `company` metadata property is inserted into `docProps/app.xml` without XML escaping. Escape special characters for that property (`&` becomes `&amp;`), for example `pptx.company = 'Perera &amp; Sons'`. Author, title and subject metadata are escaped by the library: pass their normal strings, such as `pptx.author = 'Perera & Sons'`, to avoid double escaping. Unescaped company text can make an otherwise valid deck fail to render in LibreOffice. Validate XML and render the complete final deck, not only individual slides, before publication. Metadata escaping does not apply to visible slide text.
 
 A user may ask you to create, edit, or analyze the contents of a .pptx file. A .pptx file is essentially a ZIP archive containing XML files and other resources that you can read or edit. You have different tools and workflows available for different tasks.
 

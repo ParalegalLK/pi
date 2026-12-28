@@ -1,19 +1,26 @@
 .git
-**/.env
+# Files with real settings, copies and backups included. The example files aren't needed in an image either.
+**/.env*
+**/*.env
 **/node_modules
 **/__pycache__
 **/*.pyc
 packages/**/dist
-junior-silva/artifacts
-junior-silva/uploads
-junior-silva/sessions
-junior-silva/audit
-junior-silva/pi-agent
-junior-silva/workspace
-junior-silva/users
-junior-silva/logs
+bridge/artifacts
+bridge/uploads
+bridge/sessions
+bridge/audit
+bridge/pi-agent
+bridge/workspace
+bridge/users
+bridge/logs
+bridge/usage-spool
+# The bridge's old folder. An older checkout can still hold users' files there.
+junior-silva
 *.log
 .vscode
 .idea
+# Not needed to build Pi. A change in scripts/ would build Pi and its model list again.
 scripts/js-*
+scripts/test-agent.sh
 scripts/spike

@@ -24,7 +24,7 @@ Install or obtain access to the following before setup:
 - Node.js 24 or later and npm for a native CLI installation.
 - Docker Desktop on Windows, or Docker Engine plus the Compose plugin on Linux, for Docker mode or the OpenAI-compatible endpoint.
 - PowerShell 7 or Windows PowerShell for Windows; Bash for Linux/WSL.
-- An authorised model-provider API key: Anthropic for the default configuration, or Google if you change `PI_PROVIDER` to `google`.
+- An authorised model-provider API key: Anthropic for the default configuration, or Google or OpenAI if you change `PI_PROVIDER` to `google` or `openai`.
 - An authorised RAG Chat Server base URL and RAG API key. Do not use another team’s internal service address or token without approval.
 - Optional service credentials for web search, translation, Lex/Typesense source details, and the hosted HTTP endpoint.
 - Optional: WSL on Windows. It is recommended for the portable legal-DOCX renderer when native Windows lacks Pandoc or LibreOffice.
@@ -67,14 +67,14 @@ Copy the safe template. It has public/default settings and empty placeholders on
 ### Windows
 
 ```powershell
-Copy-Item .env.example .env
+Copy-Item agents/junior-silva/.env.example .env
 notepad .env
 ```
 
 ### Linux/WSL
 
 ```bash
-cp .env.example .env
+cp agents/junior-silva/.env.example .env
 nano .env
 ```
 
@@ -98,7 +98,7 @@ RAG_BASE_URL=https://YOUR_ORG_RAG_HOST
 RAG_API_KEY=YOUR_RAG_KEY
 ```
 
-To use Gemini with the native CLI, set all three model values coherently. The hosted V2 bridge accepts only `PI_PROVIDER=anthropic` for now, because Pi's model calls go through its model proxy, which has no Google route yet:
+To use Gemini, set all three model values and its key together. For GPT, use `openai`, such as `gpt-6.1-sol`, and `OPENAI_API_KEY`. The native CLI and the hosted V2 bridge take the same values:
 
 ```dotenv
 PI_PROVIDER=google
@@ -119,9 +119,7 @@ GEMINI_API_KEY=YOUR_GEMINI_KEY
 
 RAG should be treated as a core configuration item for a capable Sri Lankan legal assistant. The remaining entries are capability-specific: users who need current law/news should enable web search, and users who need translation should configure the Translator.
 
-`WEB_SCRAPER_*` and `WEB_RERANKER_*` are reserved configuration today: the active public-search adapter calls Serper only. Firecrawl and Jina are not currently fallbacks, so those values may remain disabled.
-
-Never commit `.env`. It is ignored by Git. Do not put a credential in `LOCAL_CLI_SETUP.md`, `.env.example`, source code, screenshots, chat prompts, or an artifact.
+Never commit `.env` or a copy of it. Git ignores every file named `.env*` or `*.env`, apart from the examples. Do not put a credential in `LOCAL_CLI_SETUP.md`, `.env.example`, source code, screenshots, chat prompts, or an artifact.
 
 ### Drafter knowledge base directory
 
@@ -213,13 +211,10 @@ Linux/WSL:
 ./setup-junior-silva-v2.sh --mode docker --launch --skip-build
 ```
 
-For standalone Docker users with remote legal services, set the Docker-specific values rather than relying on the organisation’s local container names:
+For standalone Docker users with remote legal services, set the Docker-specific address rather than relying on the organisation’s local container names:
 
 ```dotenv
 JUNIOR_SILVA_DOCKER_RAG_BASE_URL=https://YOUR_ORG_RAG_HOST
-# These are normally blank because V2 native review/drafting is local to Pi.
-JUNIOR_SILVA_DOCKER_REVIEWER_BASE_URL=
-JUNIOR_SILVA_DOCKER_DRAFTER_BASE_URL=
 ```
 
 On Docker Desktop, if your developer RAG is in WSL and published to localhost, the Docker-specific RAG value is normally `http://host.docker.internal:8123`. On native Linux, prefer the organisation’s remote RAG endpoint unless Docker host networking has been deliberately configured by your administrator.
@@ -252,7 +247,7 @@ Use these commands if you do not want the setup scripts.
 npm ci --ignore-scripts
 npm run hydrate:model-data
 npm run build:offline
-npm --prefix junior-silva ci --omit=dev --ignore-scripts
+npm --prefix bridge ci --omit=dev --ignore-scripts
 .\Start-JuniorSilvaV2.ps1
 ```
 
@@ -262,7 +257,7 @@ npm --prefix junior-silva ci --omit=dev --ignore-scripts
 npm ci --ignore-scripts
 npm run hydrate:model-data
 npm run build:offline
-npm --prefix junior-silva ci --omit=dev --ignore-scripts
+npm --prefix bridge ci --omit=dev --ignore-scripts
 ./Start-JuniorSilvaV2.sh
 ```
 
@@ -312,7 +307,7 @@ Do not expose a private RAG service, Pi endpoint, or artifact download route dir
 
 | Symptom | Check |
 | --- | --- |
-| `Missing .env` | Copy `.env.example` to `.env`, then add the selected provider key. |
+| `Missing .env` | Copy `agents/junior-silva/.env.example` to `.env`, then add the selected provider key. |
 | Provider authentication error | Confirm `PI_PROVIDER`, `PI_MODEL`, and its matching API key are consistent. |
 | RAG tool cannot connect | Native: check `RAG_BASE_URL` from the host. Docker: set `JUNIOR_SILVA_DOCKER_RAG_BASE_URL` to an address reachable inside the container. |
 | Docker Compose reports a missing external network | Run the setup script in Docker mode, or create the named network shown in `.env`. |

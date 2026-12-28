@@ -17,7 +17,7 @@ Run the focused tests for the feature changed in the current work first. Do not 
 
 ## Focused native review and drafting tests
 
-- [ ] `node --test junior-silva/test/native-review.test.mjs` passes.
+- [ ] `AGENT=junior-silva node --test bridge/test/native-review.test.mjs` passes.
 - [ ] A primary agreement plus a later-supplied annexure/employment agreement is read through `legal_read_document_set`; the ledger identifies both and the review uses the supporting facts before asking questions.
 - [ ] A proposed clause finding without a reliable source anchor is rejected and is absent from the review report.
 - [ ] A material risk with a reliable source anchor survives validation and retains its clause number, quotation, recommendation, and RAG authority link.
@@ -28,8 +28,8 @@ Run the focused tests for the feature changed in the current work first. Do not 
 
 - [ ] Web search.
 - [ ] Legal research through rag-chat-server (Researcher Silva).
-- [ ] Legal drafting through Drafter Weeramantry.
-- [ ] Simple email drafting without Drafter.
+- [ ] Legal drafting.
+- [ ] Simple email drafting.
 - [ ] Translation through Translator Siriwardena.
 - [ ] Pi correctly recognizes temporal relevance of web-search findings based on current time.
 - [ ] Web search plus rag-chat-server combined research.
@@ -46,7 +46,7 @@ Run the focused tests for the feature changed in the current work first. Do not 
 
 ## Isolation check
 
-`scripts/js-isolation-check.sh --yes` attacks the walls of the running stack as a test user B, against a test user A's data. It prints PASS, FAIL or LATER for each row of the isolation table in `task/tracker.md` (section 5), and its exit code is the number of failures. Its pieces are in `junior-silva/test/isolation/`.
+`scripts/js-isolation-check.sh --yes` attacks the walls of the running stack as a test user B, against a test user A's data. It prints PASS, FAIL or LATER for each row of the isolation table in `task/tracker.md` (section 5), and its exit code is the number of failures. Its pieces are in `bridge/test/isolation/`. It works for every agent: it asks the running stack which one it is (`AGENT`), and uses that agent's names, ports and network.
 
 - Run it only when nobody is using the stack. It takes about 10 minutes, switches the bridge to a stand-in model with a test key, and stops the runner briefly. It puts everything back when it ends; if it can't, run `docker compose up -d`.
 - It needs the stack started with `docker compose up -d`, a bridge image built from the current code (`docker compose build`), `.env`, and `docker`, `python3`, `curl` and `ss` on the machine. It uses no real model and never prints a secret value.
@@ -54,9 +54,9 @@ Run the focused tests for the feature changed in the current work first. Do not 
 - Direct probes run a script inside a real Pi container, started with the runner's own Docker settings but without Pi, because Pi's guard would block some attacks first and hide a weak wall.
 - Full-chain tests run real Pi through the real bridge and runner, with the stand-in model scripting the attacks. Each one first proves the attack really ran.
 - It runs the model-proxy attacks once for each model in the stack's `JS_ALLOWED_MODELS` (or the default model, when that's empty), picking it for the message as LibreChat's picker does. For each run:
-  - the stand-in model answers in that provider's format, and the crafted model calls use that provider's form; for Google, that's `fileData`, `googleSearch`, `urlContext`, `codeExecution` and `cachedContent`;
-  - a call to the other provider's route must get 404, and another model 400, because each run's token allows only its own model.
-  It also checks that a model not allowed, or a level the model lacks, gets 400 before any Pi run starts. To prove both providers, allow both.
+  - the stand-in model answers in that provider's format, and the crafted model calls use that provider's form; for Google, that's `fileData`, `googleSearch`, `urlContext`, `codeExecution` and `cachedContent`, and for OpenAI an outside picture, `web_search`, `file_search`, an `mcp` server and `previous_response_id`;
+  - a call to another provider's route must get 404, and another model 400, because each run's token allows only its own model.
+  It also checks that a model not allowed, or a level the model lacks, gets 400 before any Pi run starts. To prove every provider, allow a model of each.
 - Every wall test has a positive control, such as user A's file being on disk while B tries to read it. A failed control counts as a failure.
 
 Then, by hand in LibreChat with two accounts:
@@ -71,7 +71,7 @@ With LibreChat's picker turned on for Junior Silva (`piModelPicker` in `librecha
 
 - [ ] The gauge button appears in the message box for Junior Silva only.
 - [ ] The model list shows exactly the allowed models, grouped by provider.
-- [ ] Each model's effort slider shows only that model's levels: Gemini 3.8 Flash low to high; Claude Opus 5.5 low to max. Switching models moves an unsupported level to medium.
+- [ ] Each model's effort slider shows only that model's levels: Gemini 3.8 Flash low to high; Claude Opus 5.5 and GPT-6.1 Sol low to max; GPT-6.1 Terra off to max. Switching models moves an unsupported level to medium.
 - [ ] A message answers on the picked model and level, and the bridge's audit log records them (`"type":"run"`).
 - [ ] A reopened chat keeps its choice, and a new chat doesn't inherit an unsent one.
 - [ ] `GET /v1/pi/models` needs the bridge key. A model not allowed, or a level the model lacks, gets 400 with a clear message.

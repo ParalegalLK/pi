@@ -10,7 +10,7 @@ usage() {
   cat <<'EOF'
 Usage: ./setup-junior-silva-v2.sh [--mode native|docker] [--launch] [--skip-build] [--install-native-dependencies]
 
-Creates .env from .env.example when needed, validates the selected Pi provider,
+Creates .env from agents/junior-silva/.env.example when needed, validates the selected Pi provider,
 installs/builds the native runtime or builds/starts the Docker endpoint.
 
 Docker mode builds the bridge, runner and Pi images, and starts the bridge and the
@@ -76,8 +76,9 @@ configured_value() {
 require_command git 'Install Git, then rerun this script.'
 
 if [[ ! -f .env ]]; then
-  cp .env.example .env
-  echo 'Created .env from .env.example.'
+  cp agents/junior-silva/.env.example .env
+  chmod 600 .env
+  echo 'Created .env from agents/junior-silva/.env.example.'
   echo 'Add a provider key and authorised service credentials to .env, then rerun this script.'
   exit 0
 fi
@@ -87,6 +88,7 @@ provider="${provider:-google}"
 case "$provider" in
   anthropic) provider_key='ANTHROPIC_API_KEY' ;;
   google) provider_key='GEMINI_API_KEY' ;;
+  openai) provider_key='OPENAI_API_KEY' ;;
   *) echo "Unsupported PI_PROVIDER '$provider'. Configure a supported provider and its key in .env." >&2; exit 1 ;;
 esac
 if ! configured_value "$provider_key"; then
@@ -116,7 +118,7 @@ if [[ "$mode" == 'native' ]]; then
     npm ci --ignore-scripts
     npm run hydrate:model-data
     npm run build:offline
-    npm --prefix junior-silva ci --omit=dev --ignore-scripts
+    npm --prefix bridge ci --omit=dev --ignore-scripts
   fi
   if [[ "$install_native_dependencies" == true ]]; then
     sudo python3 -m pip install --break-system-packages --no-cache-dir 'bayoo-docx>=0.2.14'

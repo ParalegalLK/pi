@@ -1,0 +1,13 @@
+# Junior Silva's part of docker-compose.parser-network.yml, which opens this file.
+services:
+  junior-silva-v2:
+    networks:
+      - librechat
+      - rag
+      - js-control
+      - document-parser
+
+networks:
+  document-parser:
+    external: true
+    name: ${DOCUMENT_PARSER_NETWORK:-document-parser-network}

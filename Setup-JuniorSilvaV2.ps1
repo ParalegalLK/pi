@@ -34,15 +34,15 @@ function Has-ConfiguredValue($Pairs, [string]$Name) {
 Require-Command git 'Install Git, then reopen PowerShell.'
 
 if (-not (Test-Path -LiteralPath '.env')) {
-    Copy-Item -LiteralPath '.env.example' -Destination '.env'
-    Write-Host 'Created .env from .env.example.'
+    Copy-Item -LiteralPath 'agents/junior-silva/.env.example' -Destination '.env'
+    Write-Host 'Created .env from agents/junior-silva/.env.example.'
     Write-Host 'Add a provider key and authorised service credentials to .env, then run this command again.'
     exit 0
 }
 
 $pairs = Read-EnvironmentFile
 $provider = if ($pairs['PI_PROVIDER']) { $pairs['PI_PROVIDER'] } else { 'google' }
-$providerKey = if ($provider -eq 'anthropic') { 'ANTHROPIC_API_KEY' } elseif ($provider -eq 'google') { 'GEMINI_API_KEY' } else { $null }
+$providerKey = if ($provider -eq 'anthropic') { 'ANTHROPIC_API_KEY' } elseif ($provider -eq 'google') { 'GEMINI_API_KEY' } elseif ($provider -eq 'openai') { 'OPENAI_API_KEY' } else { $null }
 if (-not $providerKey) { throw "Unsupported PI_PROVIDER '$provider'. Configure a supported provider and its key in .env." }
 if (-not (Has-ConfiguredValue $pairs $providerKey)) { throw "Set $providerKey in .env before starting Pi." }
 
@@ -54,7 +54,7 @@ if ($Mode -eq 'Native') {
         npm ci --ignore-scripts
         npm run hydrate:model-data
         npm run build:offline
-        npm --prefix junior-silva ci --omit=dev --ignore-scripts
+        npm --prefix bridge ci --omit=dev --ignore-scripts
     }
 
     if ($Launch) {

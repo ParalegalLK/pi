@@ -1,0 +1,12 @@
+# Junior De Saram's part of docker-compose.parser-network.yml, which opens this file.
+services:
+  junior-de-saram:
+    networks:
+      - librechat
+      - ds-control
+      - document-parser
+
+networks:
+  document-parser:
+    external: true
+    name: ${DESARAM_PARSER_NETWORK:-document-parser-network}

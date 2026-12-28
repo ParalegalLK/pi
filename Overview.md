@@ -48,9 +48,9 @@ LibreChat custom endpoint│ legal scope + chronology extension      │
 | Start-JuniorSilvaV2.sh | Linux/WSL launcher for interactive Pi/TUI use. |
 | Setup-JuniorSilvaV2.ps1 / setup-junior-silva-v2.sh | Fresh-clone setup, validation and optional Docker startup. |
 | LOCAL_CLI_SETUP.md | Step-by-step Windows, Linux/WSL and Docker local CLI guide. |
-| junior-silva/cli/docker-cli.mjs | Starts the same Pi configuration in the optional Docker CLI profile. |
-| junior-silva/server/openai.mjs | OpenAI-compatible HTTP/SSE endpoint used by LibreChat. |
-| junior-silva/mcp/server.mjs | Standards-compliant stdio MCP server exposing specialist tools. |
+| bridge/cli/docker-cli.mjs | Starts the same Pi configuration in the optional Docker CLI profile. |
+| bridge/server/openai.mjs | OpenAI-compatible HTTP/SSE endpoint used by LibreChat. |
+| bridge/mcp/server.mjs | Standards-compliant stdio MCP server exposing the agent's tools. |
 
 The HTTP endpoint provides /health, /v1/models, /v1/chat/completions, and protected artifact-download routes. It serializes a conversation key so related turns do not race each other, translates MCP progress into SSE reasoning_content, and persists Pi sessions beneath the configured data root.
 
@@ -67,50 +67,63 @@ This intentionally omits ordinary upstream Pi source folders such as packages an
 ~~~text
 pi/
 ├── .agents/
-│   └── skills/                              copied artifact-production skills
-│       ├── doc-coauthoring/                 optional coauthoring guidance
+│   └── skills/                              copied artifact-production skills, shared by every agent
 │       ├── docx/                            DOCX generation, OOXML and helpers
-│       ├── legal-docx-build/                legal numbering/rendering scripts
 │       ├── pdf/                             PDF extraction, creation and checks
 │       ├── pptx/                            PowerPoint creation and utilities
-│       ├── sri-lankan-legal-drafting/       native legal-drafting decision guidance
-│       ├── sri-lankan-legal-final-answer/   final legal-answer synthesis guidance
-│       ├── sri-lankan-legal-research/       direct catalogue versus legal-analysis routing
-│       ├── sri-lankan-legal-review/         evidence-first native review guidance
-│       ├── writing-style/                   writing-quality guidance
 │       └── xlsx/                            workbook creation/recalculation guidance
 ├── .pi/
-│   ├── mcp.json                             registers the local direct MCP server
-│   └── extensions/
-│       ├── junior-silva-legal-context.ts    scope, greeting/refusal, Colombo time,
-│       │                                    artifact-skill instructions and preview policy
-│       ├── junior-silva-scope-guard.ts      shared request and tool access checks
-│       ├── junior-silva-local-trace.ts      interactive CLI trace capture
-│       ├── legal-research-citation-delivery.ts
-│       │                                    preserves/restores RAG authority hyperlinks
-│       └── librechat-preview-delivery.ts    inserts prepared Artifact markup into final output
-├── junior-silva/
+│   └── mcp.json                             registers the local direct MCP server
+├── agents/                                  one folder per agent; AGENT in .env picks it
+│   └── junior-silva/
+│       ├── .env.example                     safe configuration template: names and notes, no secrets
+│       ├── profile.mjs                      its names and texts, which the shared code in bridge/ reads
+│       ├── extensions/
+│       │   ├── junior-silva-legal-context.ts    scope, greeting/refusal, Colombo time,
+│       │   │                                    artifact-skill instructions and preview policy
+│       │   ├── junior-silva-scope-guard.ts      shared request and tool access checks
+│       │   ├── junior-silva-local-trace.ts      interactive CLI trace capture
+│       │   ├── legal-research-citation-delivery.ts
+│       │   │                                    preserves/restores RAG authority hyperlinks
+│       │   └── librechat-preview-delivery.ts    inserts prepared Artifact markup into final output
+│       ├── skills/
+│       │   ├── doc-coauthoring/                 optional coauthoring guidance
+│       │   ├── legal-docx-build/                legal numbering/rendering scripts
+│       │   ├── sri-lankan-legal-drafting/       native legal-drafting decision guidance
+│       │   ├── sri-lankan-legal-final-answer/   final legal-answer synthesis guidance
+│       │   ├── sri-lankan-legal-research/       direct catalogue versus legal-analysis routing
+│       │   ├── sri-lankan-legal-review/         evidence-first native review guidance
+│       │   ├── sri-lankan-legal-translation/    document translation jobs: start, check, deliver
+│       │   └── writing-style/                   writing-quality guidance
+│       ├── tools/
+│       │   ├── index.mjs                        the tool list: names, descriptions and the code behind each
+│       │   ├── lex-legislation-sources.mjs      Lex Act/section and amendment retrieval
+│       │   ├── precedents.mjs                   read-only private drafting-precedent retrieval
+│       │   ├── rag.mjs                          RAG Chat Server adapter and authority extraction
+│       │   ├── translator.mjs                   document/text translator adapters
+│       │   └── typesense-legal-sources.mjs      bounded direct legal-source detail retrieval
+│       └── test/                                tests of the tools, the tool list and the prompt
+├── bridge/                                  shared by every agent
 │   ├── cli/
 │   │   └── docker-cli.mjs                   Docker CLI launcher with configured extensions
 │   ├── core/
+│   │   ├── agent.mjs                        loads the folder and profile of the agent that AGENT names
 │   │   ├── document-text.mjs                PDF/DOCX/text extraction; multi-file review packets
-│   │   ├── environment.mjs                  .env loader and configured runtime roots
+│   │   ├── draft-check.mjs                  draft hygiene: open placeholders and headings
+│   │   ├── environment.mjs                  .env loader, the agent's profile and configured runtime roots
 │   │   ├── files.mjs                        validation, localization, HMAC links, publishing
 │   │   ├── http.mjs                         JSON/SSE request helpers and redacted diagnostics
 │   │   ├── legal-research.mjs               extracts RAG authorities/delivery metadata
 │   │   ├── legal-scope.mjs                  sensitive request and tool safety checks
-│   │   ├── lex-legislation-sources.mjs      Lex Act/section and amendment retrieval
 │   │   ├── native-review.mjs                source anchors, clause inventory, coverage audit, validated reports
-│   │   ├── precedents.mjs                   read-only private drafting-precedent retrieval and draft hygiene
 │   │   ├── previews.mjs                     safe DOCX/PDF/PPTX/XLSX/Markdown/text/JSON previews
 │   │   ├── review-render.mjs                invokes native DOCX renderer
 │   │   ├── trace.mjs                        local JSON/JSONL tracing and redaction
-│   │   ├── typesense-legal-sources.mjs      bounded direct legal-source detail retrieval
 │   │   └── time.mjs                         Colombo temporal context for current-source research
 │   ├── mcp/
 │   │   ├── launcher.mjs                     Pi's tool helper on the laptop: sends tool calls to the bridge
 │   │   ├── sandbox-launcher.mjs             Pi's tool helper in the Pi image: forwards only, no tool code
-│   │   └── server.mjs                       MCP protocol implementation and tool declarations
+│   │   └── server.mjs                       MCP protocol implementation; the tools come from the agent's folder
 │   ├── review/
 │   │   ├── render_review_docx.py            source-anchored DOCX comments/highlights renderer
 │   │   └── render_review_docx.ps1           Windows/WSL renderer wrapper
@@ -122,31 +135,28 @@ pi/
 │   │   ├── openai.mjs                       OpenAI bridge, HMAC conversation sessions, upload manifest/deduplication and SSE progress
 │   │   └── pi-executor.mjs                  starts each message's Pi: in its own container through the runner, or locally for development
 │   ├── services/
-│   │   ├── drafter.mjs                      legacy adapter retained temporarily; not exposed by production MCP
 │   │   ├── preview.mjs                      presentation adapter around core/previews
-│   │   ├── rag.mjs                          RAG Chat Server adapter and authority extraction
-│   │   ├── reviewer.mjs                     legacy adapter retained temporarily; not exposed by production MCP
-│   │   ├── translator.mjs                   document/text translator adapters
 │   │   └── web.mjs                          Serper legal-news/current-law search
 │   └── test/
+│       ├── agent.test.mjs                   picking the agent, and its profile matching its files
 │       ├── files.test.mjs                   artifact/input safety tests
 │       ├── openai-uploads.test.mjs           current-turn upload, history suppression and deduplication tests
 │       ├── legal-research.test.mjs          linked-authority delivery tests
-│       ├── mcp-native-tools.test.mjs         native review/drafting MCP contract tests
 │       ├── native-review.test.mjs            document-set, anchors and review rendering tests
 │       ├── pdf_conversion_smoke.py          conversion, cover/source sections and image smoke test
 │       ├── review-render.test.mjs           DOCX comments, highlights and formatting tests
 │       ├── trace.test.mjs                   structured local trace tests
 │       ├── time.test.mjs                    Colombo temporal-context tests
-│       ├── typesense-legal-sources.test.mjs direct-source contract tests
 │       ├── isolation/                       the isolation check's probe, attack model and image scan (scripts/js-isolation-check.sh)
 │       └── fixtures/                        non-sensitive test fixtures
 ├── .dockerignore                            keeps secrets/runtime data out of Docker context
-├── .env                                     local/server secrets; ignored by Git
-├── .env.example                             safe configuration template
+├── .env                                     local/server secrets; ignored by Git, like every copy of it
 ├── .gitignore                               excludes secrets, sessions, uploads and artifacts
-├── Dockerfile                               bridge image, and the Pi sandbox image (target pi-sandbox)
-├── docker-compose.yml                       the bridge, the runner, and how the Pi image is built
+├── Dockerfile                               the bridge, runner and Pi sandbox images, for the agent that AGENT names
+├── docker-compose.yml                       opens the Compose file of the agent that AGENT names
+├── docker-compose.shared.yml                the builds and the walls, the same for every agent
+├── docker-compose.junior-silva.yml          its bridge and runner: names, ports, folders and networks
+├── docker-compose.parser-network.yml        optional: joins its bridge to the document parser's network
 ├── docker-compose.dev.yml                   developer-only interactive CLI, with no sandbox
 ├── Start-JuniorSilvaV2.ps1                  Windows Pi launcher
 ├── Start-JuniorSilvaV2.sh                   Linux/WSL Pi launcher
@@ -187,11 +197,11 @@ When Pi calls librechat_prepare_document_preview, this extension captures the sa
 
 ### Scope and tracing extensions
 
-[junior-silva-scope-guard.ts](.pi/extensions/junior-silva-scope-guard.ts) uses [legal-scope.mjs](junior-silva/core/legal-scope.mjs) to guard selected sensitive requests and tool operations. [junior-silva-local-trace.ts](.pi/extensions/junior-silva-local-trace.ts) captures direct CLI traces. The OpenAI host records its own trace events through [trace.mjs](junior-silva/core/trace.mjs). See [LOGGING.md](LOGGING.md) for locations, settings and local viewing; logs may contain confidential legal material and require restricted access.
+[junior-silva-scope-guard.ts](agents/junior-silva/extensions/junior-silva-scope-guard.ts) uses [legal-scope.mjs](bridge/core/legal-scope.mjs) to guard selected sensitive requests and tool operations. [junior-silva-local-trace.ts](agents/junior-silva/extensions/junior-silva-local-trace.ts) captures direct CLI traces. The OpenAI host records its own trace events through [trace.mjs](bridge/core/trace.mjs). See [LOGGING.md](LOGGING.md) for locations, settings and local viewing; logs may contain confidential legal material and require restricted access.
 
 ## MCP tools and contracts
 
-All tools are declared in junior-silva/mcp/server.mjs and exposed directly by .pi/mcp.json.
+All tools are declared in agents/junior-silva/tools/index.mjs, served by bridge/mcp/server.mjs and exposed directly by .pi/mcp.json.
 
 | Tool | What it does | Important contract |
 | --- | --- | --- |
@@ -202,7 +212,9 @@ All tools are declared in junior-silva/mcp/server.mjs and exposed directly by .p
 | legal_validate_draft | Finds unresolved placeholders and basic hygiene issues in a draft. | Legal propositions still require RAG validation. |
 | rag_chat_research | Queries Sri Lankan legal research with authority links. | direct_answer is for research as the final answer; supporting_work_product is for research underpinning an email, letter, complaint, etc. |
 | legal_source_retrieve_details | Discovers indexed case values through `facet_values`; lists decisions through `case_catalog`; and finds/retrieves bounded source material. Cases, case passages and books use scoped Typesense search; Acts/constitutional material use Lex’s structured API for the original Act or exact section. | Start with `facet_values` for a judge-name variant, incomplete name, or another indexed value. It returns every targeted stored label and count, not a global top-facet sample. Use its exact returned labels in `case_catalog` (including multiple labels when the user asks for all matching records). `case_catalog` applies safe structured filters and returns paginated links. Use RAG for legal analysis and synthesis. |
-| translator_siriwardena_translate_document | Translates a supported document. | Returns localized generated files where the service provides them. |
+| translator_siriwardena_translate_document | Translates a supported document in one call. | Returns localized generated files where the service provides them. Keeps the call open for the whole translation; the job tools below are preferred for documents. |
+| translator_siriwardena_start_document | Starts a document translation as a job on the translator. | Returns a `task_id` within seconds. No payment step; the same queue as the translate website. |
+| translator_siriwardena_document_status | Checks a translation job, waiting up to about 90 seconds. | Called again until the job is done or failed. When done, publishes the translated PDF and DOCX, named after the upload; while running, returns the progress and `keep_checking`, which turns false only near the reply's 45-minute limit; a failed job is a tool error. A `task_id` is kept for 24 hours. |
 | translator_siriwardena_translate_text | Translates supplied text. | Avoids unnecessary document drafting. |
 | web_search_public_legal_sources | Searches current public legal/news sources. | No client personal facts in query; use RAG too when current sources may change stable law. |
 | workbench_publish_artifact | Publishes a final skill-created workspace artifact. | Only final user-facing artifact files in the configured workspace. |
@@ -228,7 +240,7 @@ The model selects suitable research sources, but the evidence checkpoint and fin
 - Related agreements and annexures are extracted into one labeled review packet, with an optional designated primary document.
 - LibreChat provider attachments are localized where the bridge receives supported original files. Upload-as-Text delivers extracted text, not original DOCX/PDF formatting; LibreChat's provider file-type support depends on its configuration and encoder.
 - HTTP attachment retrieval is limited to configured origins and refuses redirects.
-- Tool outputs are downloaded/localized beneath junior-silva/artifacts/operation-id locally or /data/artifacts/operation-id in Docker.
+- Tool outputs are downloaded/localized beneath bridge/artifacts/operation-id locally or /data/artifacts/operation-id in Docker.
 
 ### Preview formats
 
@@ -242,26 +254,26 @@ librechat_prepare_document_preview supports DOCX, PDF, PPTX, XLSX, Markdown, TXT
 
 ## Skills, code execution and security boundary
 
-The copied .agents/skills are deliberately available to Pi. Current CLI and hosted bridge launches **do not pass the no-builtin-tools flag**. This allows Pi to read skill instructions and run their scripts/code for legal work products such as presentations, spreadsheets, PDFs and documents.
+The copied .agents/skills, and the agent's own in agents/junior-silva/skills, are deliberately available to Pi. Current CLI and hosted bridge launches **do not pass the no-builtin-tools flag**. This allows Pi to read skill instructions and run their scripts/code for legal work products such as presentations, spreadsheets, PDFs and documents.
 
 That is functional but it is a material deployment boundary: the legal-scope extension is an agent-policy guardrail, not a security sandbox. A production deployment that accepts untrusted public users should isolate the Pi process, writable workspace and egress at the container/host level, and should not rely solely on prompts to protect the repository or secrets.
 
 ## Configuration and data paths
 
-.env is loaded by core/environment.mjs and must never be committed. .env.example is the authoritative safe list of expected variables.
+.env is loaded by core/environment.mjs and must never be committed. agents/junior-silva/.env.example is the authoritative safe list of expected variables.
 
 | Group | Examples | Purpose |
 | --- | --- | --- |
-| Pi model | JS_ALLOWED_MODELS, PI_PROVIDER, PI_MODEL, PI_THINKING, provider API keys | Pi’s reasoning model. In the hosted bridge the keys stay in the bridge: Pi calls the bridge’s model proxy with a run token, and the proxy adds the key. The bridge supports Anthropic (`ANTHROPIC_API_KEY`) and Google Gemini (`GEMINI_API_KEY`). LibreChat users pick a model from `JS_ALLOWED_MODELS`, and an effort level that model supports, for each message (headers `X-Pi-Model` and `X-Pi-Thinking`; the list with each model's levels is at `GET /v1/pi/models`). `PI_PROVIDER`, `PI_MODEL` and `PI_THINKING` are the default for a message that picks nothing. Each run's token allows only the model it was started with. |
-| legal services | RAG_*, TRANSLATOR_* | Active external legal-research and translation endpoints. Legacy Reviewer/Drafter variables may remain during migration but are not used by the production MCP server. |
+| Pi model | JS_ALLOWED_MODELS, PI_PROVIDER, PI_MODEL, PI_THINKING, provider API keys | Pi’s reasoning model. In the hosted bridge the keys stay in the bridge: Pi calls the bridge’s model proxy with a run token, and the proxy adds the key. The bridge supports Anthropic (`ANTHROPIC_API_KEY`), Google Gemini (`GEMINI_API_KEY`) and OpenAI (`OPENAI_API_KEY`). LibreChat users pick a model from `JS_ALLOWED_MODELS`, and an effort level that model supports, for each message (headers `X-Pi-Model` and `X-Pi-Thinking`; the list with each model's levels is at `GET /v1/pi/models`). `PI_PROVIDER`, `PI_MODEL` and `PI_THINKING` are the default for a message that picks nothing. Each run's token allows only the model it was started with. |
+| legal services | RAG_*, TRANSLATOR_* | Active external legal-research and translation endpoints. |
 | direct source detail | JUNIOR_TYPESENSE_*, JUNIOR_LEX_LEGISLATION_* | Optional bounded detail behind RAG-cited cases, passages and books (source-scoped Typesense) plus original Acts/constitutional material and exact sections (Lex API using an internal read-only `X-API-Key`). These values never reach Pi or the user. |
 | private precedents | JUNIOR_SILVA_KB_ROOT, JUNIOR_SILVA_KB_HOST_PATH | Optional host-mounted, read-only Drafter precedent corpus; never copied into the image or repository. |
-| public web | WEB_SEARCH_*, optional scraper/reranker settings | Current public-source research. The current adapter calls Serper; scraper/reranker values are reserved configuration until an adapter uses them. |
+| public web | WEB_SEARCH_*, WEB_PAGE_READ_* | Current public-source research: the search calls Serper, and web_page_read opens one public page or document. |
 | tracing | JUNIOR_SILVA_TRACE_LOGS, JUNIOR_SILVA_LOG_ROOT, JUNIOR_SILVA_LOG_MAX_VALUE_BYTES | Local structured request/tool traces; restrict access because legal content can be sensitive. |
 | endpoint | JUNIOR_SILVA_API_KEY, PUBLIC_URL, MODEL_NAME, PORT | OpenAI-compatible endpoint and artifact URLs. |
 | storage | DATA_ROOT, ARTIFACT_ROOT, UPLOAD_ROOT, WORKSPACE_ROOT | Runtime data isolation. |
 
-Default local data paths use junior-silva under the repository. Docker mounts persistent artifacts, uploads, workspace, sessions, pi-agent and logs under /data; confirm the active Compose configuration and host permissions on each deployment.
+Default local data paths use bridge/ under the repository. Docker mounts persistent artifacts, uploads, workspace, sessions, pi-agent and logs under /data; confirm the active Compose configuration and host permissions on each deployment.
 
 For an interactive Windows CLI, set `JUNIOR_SILVA_KB_ROOT` to the local `clean-kb` directory. For Docker, set `JUNIOR_SILVA_KB_HOST_PATH` to that host directory; Compose mounts it read-only at `/kb` and sets the container root accordingly. An empty read-only mount is used when no corpus is configured, so the service starts but precedent search reports that it has no matching material.
 
@@ -289,6 +301,7 @@ Compose runs two services. The bridge (`junior-silva-v2`) holds the keys and ser
 
 ~~~bash
 cd '/mnt/d/Intern/Work/Junior Silva V2/pi'
+# The images are built for the agent that AGENT names in .env.
 docker compose build                    # the bridge and the runner
 docker compose build junior-silva-pi    # the Pi image, when its files change; the first build is slow
 docker compose up -d
@@ -304,7 +317,7 @@ The optional interactive container is for one developer on their own machine. It
 docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile cli run --rm junior-silva-cli
 ~~~
 
-Compose connects to librechat_default and rag-chat-server_default external Docker networks by default. The active external service hostnames are RAG Chat Server and Translator; legacy Reviewer/Drafter endpoint configuration can be removed after operational migration.
+Compose connects to librechat_default and rag-chat-server_default external Docker networks by default. The external services are RAG Chat Server and the Translator.
 
 ### LibreChat
 
@@ -323,9 +336,9 @@ TESTING.md is the product acceptance checklist. It requires focused tests for a 
 Useful focused commands:
 
 ~~~powershell
-node --test junior-silva/test/files.test.mjs junior-silva/test/legal-research.test.mjs junior-silva/test/time.test.mjs junior-silva/test/native-review.test.mjs junior-silva/test/mcp-native-tools.test.mjs
-node --check junior-silva/mcp/server.mjs
-node --check junior-silva/server/openai.mjs
+AGENT=junior-silva node --test bridge/test/files.test.mjs bridge/test/legal-research.test.mjs bridge/test/time.test.mjs bridge/test/native-review.test.mjs agents/junior-silva/test/mcp-native-tools.test.mjs
+node --check bridge/mcp/server.mjs
+node --check bridge/server/openai.mjs
 git diff --check
 ~~~
 
@@ -336,7 +349,7 @@ The full upstream `npm run check` should be run when needed; a historical genera
 - PPTX and XLSX previews are content inspections, not pixel-perfect native rendering.
 - PDF preview is extracted text, not a page-image rendering.
 - Preview parsing has byte/XML limits and sanitization, but OOXML preview code should receive ongoing adversarial/zip-bomb testing.
-- Public web research currently searches Serper results; Firecrawl and Jina configuration exists but is not yet invoked by services/web.mjs.
+- Public web research searches Serper results. There is no scraper or reranker.
 - Direct case/chunk/book retrieval is implemented via Typesense and legislation through Lex; indexed data and conversion can be incomplete or outdated.
 - PDF-to-DOCX uses pdf2docx and may differ from the source; scanned or complex PDFs can fall back to extracted text. Verify material notices and source layout. DOCX annotations are produced by the native renderer, not by a document-creation skill.
 - A formal authority/citation and quotation verification layer, data-retention/expiry policy, tenant-aware audit access, and legal-answer evaluation corpus remain valuable future work.

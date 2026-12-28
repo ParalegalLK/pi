@@ -1,0 +1,99 @@
+# Junior De Saram's own names, ports, folders and networks. docker-compose.yml opens this file when AGENT is
+# junior-de-saram. The builds and the walls come from docker-compose.shared.yml.
+#
+# Each service has the same name as its container, because scripts use one name for both. The names, the ports and
+# the ds- network must match the agent's profile (agents/junior-de-saram/profile.mjs).
+services:
+  junior-de-saram:
+    extends:
+      file: docker-compose.shared.yml
+      service: bridge
+    image: junior-de-saram:local
+    container_name: junior-de-saram
+    # His own chat endpoint, until the two are joined (task/one-repo, O8).
+    command: ["node", "agents/junior-de-saram/server/openai.mjs"]
+    environment:
+      JUNIOR_DE_SARAM_PORT: "8160"
+      JUNIOR_DE_SARAM_DATA_ROOT: /data
+      JUNIOR_DE_SARAM_ARTIFACT_ROOT: /data/artifacts
+      JUNIOR_DE_SARAM_UPLOAD_ROOT: /data/uploads
+      JUNIOR_DE_SARAM_WORKSPACE_ROOT: /data/workspaces
+      JUNIOR_DE_SARAM_LOG_ROOT: /data/logs
+      JUNIOR_DE_SARAM_KB_ROOT: /data/private-wiki
+      JUNIOR_DE_SARAM_CATALOG_ROOT: /data/private-wiki
+      JUNIOR_DE_SARAM_ATTACHMENT_ORIGINS: ${JUNIOR_DE_SARAM_ATTACHMENT_ORIGINS:-http://api:3080,http://librechat:3080}
+      # Each message's Pi runs in its own gVisor container, which the runner below starts.
+      DS_PI_EXECUTOR: container
+      DS_RUNNER_URL: http://junior-de-saram-runner:8162
+      # Pi's containers call the gateway on the bridge's slot addresses. It still refuses calls from
+      # LibreChat's side, and it's never published.
+      DS_GATEWAY_HOST: 0.0.0.0
+      # The runner gets the same values from the same lines, so the two can't disagree.
+      DS_RUNNER_SECRET: ${DS_RUNNER_SECRET:?Set DS_RUNNER_SECRET in .env}
+      DS_GATEWAY_PORT: ${DS_GATEWAY_PORT:-8161}
+      DS_SLOTS: ${DS_SLOTS:-3}
+    ports:
+      - "127.0.0.1:8160:8160"
+    volumes:
+      # Create these three folders first, with mode 700 and owned by user 1000. Docker would make a missing one
+      # owned by root, so it refuses to start instead.
+      # 1. Every chat's folders. The runner gives each Pi its own chat's folders from the same place.
+      - type: bind
+        source: ${DS_HOST_DATA_ROOT:?Set DS_HOST_DATA_ROOT in .env}
+        target: /data
+        bind:
+          create_host_path: false
+      # 2. The log of each request: questions, documents and answers. No Pi can read them.
+      - type: bind
+        source: ${JUNIOR_DE_SARAM_LOG_HOST_PATH:-${DS_HOST_DATA_ROOT}/logs}
+        target: /data/logs
+        bind:
+          create_host_path: false
+      # 3. The catalog of the firm's documents: titles and places, not the documents themselves.
+      - type: bind
+        source: ${JUNIOR_DE_SARAM_WIKI_HOST_PATH:-${DS_HOST_DATA_ROOT}/private-wiki}
+        target: /data/private-wiki
+        bind:
+          create_host_path: false
+    networks:
+      - librechat
+      - ds-control
+    depends_on:
+      - junior-de-saram-runner
+
+  junior-de-saram-runner:
+    extends:
+      file: docker-compose.shared.yml
+      service: runner
+    image: junior-de-saram-runner:local
+    container_name: junior-de-saram-runner
+    environment:
+      DS_RUNNER_SECRET: ${DS_RUNNER_SECRET:?Set DS_RUNNER_SECRET in .env}
+      DS_HOST_DATA_ROOT: ${DS_HOST_DATA_ROOT:?Set DS_HOST_DATA_ROOT in .env}
+      DS_BRIDGE_CONTAINER: junior-de-saram
+      DS_GATEWAY_PORT: ${DS_GATEWAY_PORT:-8161}
+      DS_SLOTS: ${DS_SLOTS:-3}
+      DS_MAX_RUNS_PER_USER: ${DS_MAX_RUNS_PER_USER:-2}
+      # DS_RUN_TIMEOUT_MS in .env is the bridge's limit, so the runner doesn't get it. Its own is a minute longer
+      # (runTimeoutMs in the profile), so the bridge always ends a reply first.
+    # The Docker group, so it can use docker.sock without being root.
+    group_add:
+      - ${DS_DOCKER_GID:?Set DS_DOCKER_GID in .env}
+    networks:
+      - ds-control
+
+  # Build it with: docker compose build junior-de-saram-pi
+  junior-de-saram-pi:
+    extends:
+      file: docker-compose.shared.yml
+      service: pi
+    image: junior-de-saram-pi:local
+
+networks:
+  librechat:
+    external: true
+    name: ${LIBRECHAT_NETWORK:-librechat_default}
+  # The bridge and the runner only, with no internet.
+  ds-control:
+    name: ds-control
+    internal: true

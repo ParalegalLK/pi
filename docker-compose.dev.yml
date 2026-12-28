@@ -16,25 +16,23 @@ services:
       JUNIOR_SILVA_WORKSPACE_ROOT: /data/workspace
       PI_CODING_AGENT_DIR: /data/pi-agent
       PI_CODING_AGENT_SESSION_DIR: /data/sessions
-      REVIEWER_BASE_URL: ${JUNIOR_SILVA_DOCKER_REVIEWER_BASE_URL:-http://reviewer_agent_v2_pi_api:8124}
       RAG_BASE_URL: ${JUNIOR_SILVA_DOCKER_RAG_BASE_URL:-http://rag-chat-server-legal-search-api-1:8123}
-      DRAFTER_BASE_URL: ${JUNIOR_SILVA_DOCKER_DRAFTER_BASE_URL:-http://drafter-weeramantry:8033}
       TRANSLATOR_BASE_URL: ${TRANSLATOR_BASE_URL:-https://www.devtranslate.paralegal.lk/api}
       JUNIOR_SILVA_KB_ROOT: /kb
       JS_NATIVE_DEV: "1"
-    command: ["node", "junior-silva/cli/docker-cli.mjs"]
+    command: ["node", "bridge/cli/docker-cli.mjs"]
     stdin_open: true
     tty: true
     volumes:
       - junior_silva_v2_data:/data
-      - ./junior-silva/artifacts:/data/artifacts
-      - ./junior-silva/uploads:/data/uploads
-      - ./junior-silva/logs:/data/logs
+      - ./bridge/artifacts:/data/artifacts
+      - ./bridge/uploads:/data/uploads
+      - ./bridge/logs:/data/logs
 
-      - ./junior-silva/workspace:/data/workspace
-      - ./junior-silva/sessions:/data/sessions
-      - ./junior-silva/pi-agent:/data/pi-agent
-      - ${JUNIOR_SILVA_KB_HOST_PATH:-./junior-silva/empty-kb}:/kb:ro
+      - ./bridge/workspace:/data/workspace
+      - ./bridge/sessions:/data/sessions
+      - ./bridge/pi-agent:/data/pi-agent
+      - ${JUNIOR_SILVA_KB_HOST_PATH:-./bridge/empty-kb}:/kb:ro
     networks:
       - librechat
       - rag

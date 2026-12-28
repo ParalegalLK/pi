@@ -1,0 +1,61 @@
+# What every agent shares: how its images are built, and the walls around its containers. Nothing starts from this
+# file alone. Each docker-compose.<agent>.yml takes these three parts with "extends" and adds its own names, so a
+# wall changed here changes for every agent. scripts/js-isolation-check.sh tests the walls on the running stack.
+services:
+  # The bridge: the chat server, the model proxy with the AI keys, and the tools.
+  bridge:
+    build:
+      context: .
+      args: &agent
+        AGENT: ${AGENT:?Set AGENT in .env}
+    restart: unless-stopped
+    # Each agent's own settings. One server has one agent and its .env. Two agents in one folder, as on a
+    # developer's laptop, each have their own file, which names itself here with ENV_FILE and is given as
+    # docker compose --env-file <file>.
+    env_file: ${ENV_FILE:-.env}
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    memswap_limit: 2g
+    # The bridge is on several networks, and must never pass a Pi's traffic from one to another.
+    sysctls:
+      net.ipv4.ip_forward: 0
+
+  # The runner: the only service with Docker access. It starts and stops each message's Pi container for the
+  # bridge, with fixed settings, and holds no key except its own secret (task/plan.md 3.10).
+  runner:
+    build:
+      context: .
+      target: runner
+      args: *agent
+    restart: unless-stopped
+    # No env_file, so the runner never gets the API keys in .env.
+    environment:
+      AGENT: ${AGENT:?Set AGENT in .env}
+    # With the Docker group from the agent's file, it can use docker.sock without being root.
+    user: "1000:1000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    memswap_limit: 256m
+
+  # The Pi sandbox image. Not a running service: the runner starts one container per message from this image, and
+  # removes it afterwards. Compose only builds it, and only when asked by name.
+  pi:
+    profiles: ["pi-image"]
+    build:
+      context: .
+      target: pi-sandbox
+      args: *agent

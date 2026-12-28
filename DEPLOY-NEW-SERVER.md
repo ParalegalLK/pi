@@ -21,7 +21,7 @@ A step-by-step guide for putting **Junior Silva 2** (the isolated Pi agent) on a
                         ▼
               bridge  127.0.0.1:8132  ── runner ── one Pi container per message
                         │                          (gVisor, its own network, only its chat's files)
-                        └──HTTPS──► Gemini / Anthropic, RAG, translator, web search
+                        └──HTTPS──► Gemini / Anthropic / OpenAI, RAG, translator, web search
 
  Browser ──HTTPS──► NEW SERVER: /junior-silva-v2/files/ (download links) ──► bridge
 ```
@@ -42,7 +42,7 @@ A step-by-step guide for putting **Junior Silva 2** (the isolated Pi agent) on a
 | **SSH access** | A normal user in the `docker` group. User id **1000** is easiest: the bridge and Pi run as user 1000 |
 | **GitHub access** | To `ParalegalLK/pi` |
 | **A DNS name with HTTPS** | For this server, written below as `<server-name>`, with a reverse proxy: OpenResty or nginx |
-| **Model keys** | `GEMINI_API_KEY` on a paid, billing-enabled project. `ANTHROPIC_API_KEY` too, if Claude models are allowed |
+| **Model keys** | `GEMINI_API_KEY` on a paid, billing-enabled project. `ANTHROPIC_API_KEY` too, if Claude models are allowed, and `OPENAI_API_KEY`, if GPT models are |
 | **Service addresses and keys** | RAG (an HTTPS address this server can reach, plus its key), translator, web search (Serper). Optional: Typesense and Lex keys |
 | **The drafting precedents folder** | Copied from the team, and mounted read-only |
 | **Decisions** | Which models to allow, the default model, how many slots (Pi runs at once), and LibreChat's public address |
@@ -55,7 +55,7 @@ Run these and keep the output. Nothing here changes the server.
 |---|---|---|
 | CPU type | `uname -m` | `x86_64` (tested) |
 | OS and kernel | `. /etc/os-release; echo "$PRETTY_NAME"; uname -r` | Ubuntu 24.04 tested |
-| Docker 28 or newer, Compose v2, cgroup v2 | `docker version --format '{{.Server.Version}}'; docker compose version; docker info --format '{{.CgroupVersion}} {{.CgroupDriver}}'` | Server 28+, Compose v2+, `2 systemd` |
+| Docker 28 or newer, Compose 2.20.3 or newer, cgroup v2 | `docker version --format '{{.Server.Version}}'; docker compose version; docker info --format '{{.CgroupVersion}} {{.CgroupDriver}}'` | Server 28+, Compose 2.20.3+ (5.x is newer), `2 systemd` |
 | gVisor already installed? | `docker info --format '{{json .Runtimes}}'` | If `runsc` is missing, step 5 installs it |
 | Memory | `free -h` | About 2 GiB for the base. Each running Pi can use up to 2 GiB and 2 CPUs; start with 2 slots |
 | Disk | `df -h /` | 20 GB or more free. The images are about 9 GB, plus build space |
@@ -114,19 +114,20 @@ docker network create rag-chat-server_default
 ## 7. Settings: `.env` (changes)
 
 ```bash
-cp .env.example .env
+cp agents/junior-silva/.env.example .env
 chmod 600 .env
 for i in 1 2 3 4; do openssl rand -hex 32; done
 ```
 
 - **The last command** prints 4 new random secrets. Paste them straight into `.env` with an editor (`nano .env`), and nowhere else.
-- **Fill in these settings.** `.env.example` explains each one.
+- **Fill in these settings.** `agents/junior-silva/.env.example` explains each one.
 
 | Setting | What to put |
 |---|---|
+| `AGENT` | `junior-silva`. Which agent this server runs: the name of its folder in `agents/`. The images are built for it, so build them again after changing it |
 | `PI_PROVIDER`, `PI_MODEL`, `PI_THINKING` | The default, used when a message picks nothing: `google`, `gemini-3.8-flash`, `medium` |
 | `JS_ALLOWED_MODELS` | The models users may pick, for example `google/gemini-3.8-flash,anthropic/claude-opus-5-5`. It must include the default. Each model needs its provider's key |
-| `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | From the team. Anthropic only if a Claude model is allowed |
+| `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | From the team. Anthropic only if a Claude model is allowed, and OpenAI only if a GPT model is |
 | `JUNIOR_SILVA_API_KEY` | **New secret 1.** The bridge key. LibreChat gets the same value. Treat it like a password to every chat |
 | `JS_IDENTITY_SECRET` | **New secret 2.** Chat folder names come from it. **Never change it after go-live,** or chats lose their files |
 | `JUNIOR_SILVA_ARTIFACT_SECRET` | **New secret 3.** Signs download links |
@@ -141,7 +142,6 @@ for i in 1 2 3 4; do openssl rand -hex 32; done
 | `JUNIOR_SILVA_DOCKER_RAG_BASE_URL`, `RAG_API_KEY` | The RAG address this server can reach, and its key. The default is a container name that only exists on the dev server |
 | `TRANSLATOR_BASE_URL`, `TRANSLATOR_API_KEY` | From the team |
 | `WEB_SEARCH_ENABLED`, `WEB_SEARCH_API_KEY` | `true` plus a Serper key, or leave it `false` |
-| `WEB_SCRAPER_ENABLED` | `false`. There's no scraper yet |
 | `JUNIOR_TYPESENSE_*`, `JUNIOR_LEX_*` | Optional, from the team |
 
 **Check that no setting is set twice** (this prints only names):
@@ -358,7 +358,7 @@ git log --oneline -1
 docker compose build junior-silva-v2
 docker compose up -d
 ```
-- **If the update changed more than the bridge** (`packages/`, `scripts/`, the `Dockerfile`), rebuild everything instead: `bash setup-junior-silva-v2.sh --mode docker`, in the background as in step 8.
+- **If the update changed more than the bridge** (`packages/`, `scripts/`, `agents/`, `deploy/`, `bridge/runner/`, the `Dockerfile`), rebuild everything instead: `bash setup-junior-silva-v2.sh --mode docker`, in the background as in step 8.
 - **Run the isolation check again** after every update (step 9b).
 
 **Rolling back:**
@@ -392,7 +392,8 @@ docker compose up -d
 | Health `000` right after `docker compose up -d` | The bridge is still starting. Wait about 15 seconds |
 | The bridge keeps restarting | Read `docker compose logs junior-silva-v2 --tail 30`. The start check names the problem, for example: |
 | … "`<model>` isn't in Pi's model catalog in this image" | Remove that model from `JS_ALLOWED_MODELS`. Or rebuild all 3 images without the cache, so they get today's model list (about 45 minutes): `docker compose build --no-cache junior-silva-v2 junior-silva-runner junior-silva-pi`, then `docker compose up -d` |
-| … "`GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`) is not configured in .env" | An allowed model needs its provider's key in `.env` |
+| … "AGENT is not configured in .env" | Add `AGENT=junior-silva` to `.env`, then `docker compose up -d` |
+| … "`GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) is not configured in .env" | An allowed model needs its provider's key in `.env` |
 | … "PI_PROVIDER and PI_MODEL … so JS_ALLOWED_MODELS must include them" | Add the default model to `JS_ALLOWED_MODELS` |
 | The setup script says "Docker has no gVisor runtime (runsc)" | Redo step 5 |
 | The setup script says "The data folder … must be owned by user 1000" | `sudo chown -R 1000:1000 ~/app/js-data` |

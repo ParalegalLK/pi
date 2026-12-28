@@ -12,18 +12,24 @@ packages/ai/src/providers/data/
 packages/ai/src/providers/.model-generation-*/
 *.cpuprofile
 
-# Environment
-.env
-junior-silva/artifacts/
-junior-silva/uploads/
-junior-silva/sessions/
-junior-silva/workspace/
-junior-silva/users/
-junior-silva/audit/
-junior-silva/logs/
-junior-silva/node_modules/
-junior-silva/pi-agent/
-junior-silva/test-data/
+# Environment. Every file with real settings is ignored, copies and backups included. Only the example files,
+# agents/<agent>/.env.example, belong in Git.
+.env*
+*.env
+!.env.example
+bridge/artifacts/
+bridge/uploads/
+bridge/sessions/
+bridge/workspace/
+bridge/users/
+bridge/audit/
+bridge/logs/
+bridge/usage-spool/
+bridge/node_modules/
+bridge/pi-agent/
+bridge/test-data/
+# The bridge's old folder. An older checkout can still hold users' files there.
+/junior-silva/
 
 # Local test artifacts created outside the mounted Junior Silva workspace.
 workspace/
@@ -57,6 +63,7 @@ todo.md
 plans/
 .pi/hf-sessions/
 .pi/hf-sessions-backup/
+.pi/settings.json
 collect.sh
 packages/agent/docs/extensions/pi-server-artifact/index.md
 __pycache__/

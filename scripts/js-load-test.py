@@ -145,7 +145,7 @@ def env_setting(name):
 
 
 def keyed(secret, *parts):
-    """The bridge's folder name for LibreChat IDs (junior-silva/core/chat-scope.mjs)."""
+    """The bridge's folder name for LibreChat IDs (bridge/core/chat-scope.mjs)."""
     return hmac.new(secret.encode(), "\0".join(parts).encode(), hashlib.sha256).hexdigest()[:32]
 
 

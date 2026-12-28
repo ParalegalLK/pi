@@ -51,5 +51,5 @@ ask research "What is the latest amendment to the Companies Act of Sri Lanka? Ch
 
 {
 	echo "hosts named in today's session files:"
-	find "$pi_dir/junior-silva/sessions" -name "*baseline*" -o -name "*.jsonl" -newer "$0" 2>/dev/null | xargs -r cat 2>/dev/null | grep -oE 'https?://[A-Za-z0-9.-]+' | sed -E 's#https?://##' | sort | uniq -c | sort -rn | head -20
+	find "$pi_dir/bridge/sessions" -name "*baseline*" -o -name "*.jsonl" -newer "$0" 2>/dev/null | xargs -r cat 2>/dev/null | grep -oE 'https?://[A-Za-z0-9.-]+' | sed -E 's#https?://##' | sort | uniq -c | sort -rn | head -20
 } | tee -a "$results"
